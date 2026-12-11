@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BrainCircuit, LineChart, ShieldCheck } from "lucide-react";
+import { BrainCircuit, ShieldCheck, WifiOff } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
@@ -11,17 +11,17 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
         <div className="absolute -left-24 top-1/3 size-96 rounded-full bg-primary/25 blur-[120px]" />
         <div className="absolute bottom-0 right-0 size-80 rounded-full bg-info/20 blur-[120px]" />
         <Link href="/" className="relative">
-          <Logo />
+          <Logo tagline />
         </Link>
         <div className="relative max-w-md space-y-8">
           <h2 className="text-4xl font-semibold leading-tight tracking-tight">
-            Your business. <span className="text-gradient">One intelligence.</span>
+            Sanidad animal, <span className="text-gradient">bajo control.</span>
           </h2>
           <ul className="space-y-4 text-sm text-muted-foreground">
             {[
-              { icon: LineChart, text: "Indicadores calculados con tus datos reales, en tiempo real." },
-              { icon: BrainCircuit, text: "NEXUS AI responde preguntas sobre tu negocio sin inventar cifras." },
-              { icon: ShieldCheck, text: "Datos aislados por empresa con seguridad a nivel de fila." },
+              { icon: WifiOff, text: "Inspecciones de campo desde el celular, incluso sin conexión." },
+              { icon: BrainCircuit, text: "VETGUARD Intelligence orienta y prioriza; nunca reemplaza al veterinario." },
+              { icon: ShieldCheck, text: "Trazabilidad completa: ningún registro sanitario se borra en silencio." },
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-start gap-3">
                 <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
@@ -32,7 +32,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
             ))}
           </ul>
         </div>
-        <p className="relative text-xs text-muted-foreground">© {new Date().getFullYear()} NEXUS</p>
+        <p className="relative text-xs text-muted-foreground">© {new Date().getFullYear()} VETGUARD · Animal Health Intelligence</p>
       </aside>
       <section className="flex flex-col items-center justify-center px-6 py-12">
         <div className="w-full max-w-sm animate-fade-up">

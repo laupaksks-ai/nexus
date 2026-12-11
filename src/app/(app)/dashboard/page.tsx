@@ -3,217 +3,309 @@ import type { Metadata } from "next";
 import {
   AlertTriangle,
   ArrowRight,
-  Banknote,
-  Boxes,
-  Lightbulb,
-  Receipt,
-  ShoppingBag,
+  BellRing,
+  Bug,
+  CalendarClock,
+  ClipboardCheck,
+  HeartPulse,
+  PawPrint,
+  ShieldAlert,
+  Siren,
   Sparkles,
-  TrendingUp,
-  Users,
-  Wallet,
+  Syringe,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BarList } from "@/components/charts/bar-list";
-import { CashflowChart } from "@/components/charts/cashflow-chart";
+import { ActivityChart } from "@/components/charts/activity-chart";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { PeriodSelect } from "@/components/shared/period-select";
 import { StatCard } from "@/components/shared/stat-card";
-import { isPeriodPreset, monthKey, PERIOD_LABELS, resolvePeriod, daysBetween } from "@/lib/analytics/dates";
-import { monthlySeries, pctChange, summarizePeriod } from "@/lib/analytics/kpis";
-import { detectOpportunities } from "@/lib/analytics/opportunities";
-import { productPerformance, stockAlerts } from "@/lib/analytics/products";
-import { requireOrg } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
-import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
-import { loadDataset } from "@/server/dataset";
-import { getRecentActivity } from "@/server/activity";
-import { GettingStarted } from "@/modules/dashboard/getting-started";
+import { requireOrg } from "@/lib/auth/session";
+import { addDays, relativeDue, todayIn } from "@/lib/dates";
+import { formatDate, formatNumber } from "@/lib/format";
+import { ALERT_SEVERITY, HEALTH_STATUS, INCIDENT_STATUS, SEVERITY, TASK_KIND } from "@/lib/labels";
+import { alertHref } from "@/lib/links";
+import { cn } from "@/lib/utils";
+import { getDashboardSummary } from "@/server/dashboard";
+import { getOpenAlerts } from "@/server/lookups";
+import { CreateDemoButton } from "@/modules/demo/create-demo-button";
+import type { HealthStatus, Incident, Task } from "@/types/domain";
 
-export const metadata: Metadata = { title: "Inicio" };
+export const metadata: Metadata = { title: "Panel" };
 
-export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
+export default async function DashboardPage() {
   const ctx = await requireOrg();
-  const sp = await searchParams;
-  const period = isPeriodPreset(sp.period) ? sp.period : "this_month";
-  const ds = await loadDataset(ctx);
-  const money = (n: number) => formatMoney(n, ds.currency);
+  const today = todayIn(ctx.org.timezone);
+  const n = (v: number) => formatNumber(v, 0);
 
-  const isEmpty = ds.transactions.length === 0 && ds.products.length === 0 && ds.customers.length === 0;
+  const [summary, alerts, upcomingRes, incidentsRes] = await Promise.all([
+    getDashboardSummary(ctx, today),
+    getOpenAlerts(ctx, 6),
+    ctx.supabase
+      .from("tasks")
+      .select("id, kind, title, due_date, priority, animal_id, animals(code, name)")
+      .eq("org_id", ctx.org.id)
+      .eq("status", "pending")
+      .lte("due_date", addDays(today, 14))
+      .order("due_date")
+      .limit(8),
+    ctx.supabase
+      .from("incidents")
+      .select("id, code, title, severity, status, suspected_outbreak, occurred_at, animals(code, name)")
+      .eq("org_id", ctx.org.id)
+      .in("status", ["open", "monitoring"])
+      .order("occurred_at", { ascending: false })
+      .limit(5),
+  ]);
   const firstName = ctx.profile?.full_name?.split(" ")[0];
+  const canWrite = can(ctx.role, "records:create");
 
-  if (isEmpty) {
+  if (summary.animals_registered === 0) {
     return (
       <>
-        <PageHeader eyebrow={ctx.org.name} title={`Hola${firstName ? `, ${firstName}` : ""} 👋`} description="Tu centro de inteligencia está listo. Cargá tus primeros datos para activar los indicadores." />
-        <GettingStarted canManageProducts={can(ctx.role, "products:manage")} hasDemo={ctx.memberships.some((m) => m.org.is_demo)} />
+        <PageHeader eyebrow={ctx.org.name} title={`Hola${firstName ? `, ${firstName}` : ""}`} description="Tu centro de inteligencia sanitaria está listo." />
+        <EmptyState
+          icon={PawPrint}
+          title="Todavía no hay animales registrados"
+          description="Cargá tus establecimientos y animales para activar el panel, las alertas y el calendario sanitario. También podés explorar VETGUARD con una organización de demostración con datos ficticios."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {can(ctx.role, "animals:write") ? (
+                <Button asChild>
+                  <Link href="/animals/new">Registrar el primer animal</Link>
+                </Button>
+              ) : null}
+              {can(ctx.role, "establishments:manage") ? (
+                <Button asChild variant="outline">
+                  <Link href="/establishments">Cargar establecimientos</Link>
+                </Button>
+              ) : null}
+              {!ctx.memberships.some((m) => m.org.is_demo) ? <CreateDemoButton /> : null}
+            </div>
+          }
+        />
       </>
     );
   }
 
-  const { current, previous } = resolvePeriod(period, ds.today);
-  const cur = summarizePeriod(ds.transactions, ds.sales, current);
-  const prev = summarizePeriod(ds.transactions, ds.sales, previous);
-  const series = monthlySeries(ds.transactions, ds.sales, monthKey(ds.today), 12);
-  const days = daysBetween(current.from, current.to) + 1;
-  const top = productPerformance(ds.saleItems, ds.sales, ds.products, current, days).slice(0, 6);
-  const alerts = stockAlerts(ds.products);
-  const opportunities = detectOpportunities(ds).filter((o) => o.severity === "high" || o.severity === "medium").slice(0, 4);
-  const activity = await getRecentActivity(ctx, 8);
-  const compareLabel = `vs. ${formatPeriodRange(previous.from, previous.to)}`;
+  const alertTotal = Object.values(summary.alerts).reduce((s, v) => s + (v ?? 0), 0);
+  const tasks = (upcomingRes.data ?? []) as unknown as (Pick<Task, "id" | "kind" | "title" | "due_date" | "priority" | "animal_id"> & {
+    animals: { code: string; name: string | null } | null;
+  })[];
+  const incidents = (incidentsRes.data ?? []) as unknown as (Pick<Incident, "id" | "code" | "title" | "severity" | "status" | "suspected_outbreak" | "occurred_at"> & {
+    animals: { code: string; name: string | null } | null;
+  })[];
+  const statusItems = (Object.keys(HEALTH_STATUS) as HealthStatus[])
+    .filter((s) => (summary.by_status[s] ?? 0) > 0)
+    .map((s) => ({ key: s, label: HEALTH_STATUS[s].label, value: summary.by_status[s] ?? 0 }));
+  const healthyPct = summary.animals_total ? Math.round(((summary.by_status.healthy ?? 0) / summary.animals_total) * 100) : 0;
 
   return (
     <>
       <PageHeader
         eyebrow={ctx.org.name}
         title={`Hola${firstName ? `, ${firstName}` : ""}`}
-        description={`${PERIOD_LABELS[period]} · ${formatPeriodRange(current.from, current.to)}. Indicadores calculados con los datos registrados.`}
-        actions={<PeriodSelect value={period} />}
+        description={`Resumen sanitario al ${formatDate(today, "long")}.`}
+        actions={
+          canWrite ? (
+            <>
+              <Button asChild variant="outline">
+                <Link href="/intelligence">
+                  <Sparkles /> Consultar Intelligence
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href="/inspections/new">
+                  <ClipboardCheck /> Nueva inspección
+                </Link>
+              </Button>
+            </>
+          ) : null
+        }
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard accent label="Facturación" value={money(cur.revenue)} delta={pctChange(cur.revenue, prev.revenue)} hint={compareLabel} icon={Banknote} />
-        <StatCard label="Ganancia neta" value={money(cur.net)} delta={pctChange(cur.net, prev.net)} hint={cur.netMargin !== null ? `Margen ${formatPercent(cur.netMargin)}` : compareLabel} icon={Wallet} />
-        <StatCard label="Gastos" value={money(cur.expenses)} delta={pctChange(cur.expenses, prev.expenses)} inverse hint={compareLabel} icon={Receipt} />
-        <StatCard label="Ventas" value={formatNumber(cur.salesCount)} delta={pctChange(cur.salesCount, prev.salesCount)} hint={cur.avgTicket !== null ? `Ticket prom. ${money(cur.avgTicket)}` : compareLabel} icon={ShoppingBag} />
+      {summary.outbreaks_suspected > 0 || (summary.alerts.critical ?? 0) > 0 ? (
+        <div role="alert" className="mb-4 flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm sm:flex-row sm:items-center">
+          <Siren className="size-5 shrink-0 text-destructive" />
+          <p className="flex-1">
+            {summary.outbreaks_suspected > 0 ? (
+              <>
+                <strong>
+                  {summary.outbreaks_suspected} sospecha{summary.outbreaks_suspected === 1 ? "" : "s"} de brote activa{summary.outbreaks_suspected === 1 ? "" : "s"}.
+                </strong>{" "}
+              </>
+            ) : null}
+            {(summary.alerts.critical ?? 0) > 0 ? <>{summary.alerts.critical} alerta(s) crítica(s) sin resolver. </> : null}
+            Ante signos graves, priorizá la evaluación veterinaria presencial.
+          </p>
+          <Button asChild size="sm" variant="destructive">
+            <Link href="/alerts?severity=critical">Ver alertas críticas</Link>
+          </Button>
+        </div>
+      ) : null}
+
+      <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 animate-fade-up">
+        <StatCard label="Animales activos" value={n(summary.animals_total)} icon={PawPrint} hint={`${summary.by_species.length} especies`} href="/animals" accent />
+        <StatCard label="En seguimiento" value={n(summary.follow_up)} icon={HeartPulse} hint="Observación, signos, tratamiento o aislamiento" href="/animals?status=follow_up" tone={summary.follow_up ? "warning" : "default"} />
+        <StatCard label="Casos activos" value={n(summary.incidents_active)} icon={ShieldAlert} hint={`${summary.incidents_critical} de severidad alta o crítica`} href="/incidents" tone={summary.incidents_critical ? "danger" : "default"} />
+        <StatCard label="Alertas pendientes" value={n(alertTotal)} icon={BellRing} hint={`${summary.alerts.critical ?? 0} críticas · ${summary.alerts.high ?? 0} altas`} href="/alerts" tone={(summary.alerts.critical ?? 0) > 0 ? "danger" : alertTotal ? "warning" : "default"} />
+        <StatCard label="Inspecciones (30 días)" value={n(summary.inspections_30d)} icon={ClipboardCheck} hint={`${summary.inspections_month} en el mes`} href="/inspections" />
+        <StatCard label="Vacunaciones próximas" value={n(summary.vaccinations_upcoming)} icon={Syringe} hint={summary.vaccinations_overdue ? `${summary.vaccinations_overdue} vencidas` : "Próximos 30 días"} href="/calendar?kind=vaccination" tone={summary.vaccinations_overdue ? "warning" : "default"} />
+        <StatCard label="Desparasitaciones" value={n(summary.dewormings_pending)} icon={Bug} hint="Pendientes o en los próximos 30 días" href="/calendar?kind=deworming" />
+        <StatCard label="Tareas vencidas" value={n(summary.tasks_overdue)} icon={CalendarClock} hint={`${summary.tasks_today} para hoy`} href="/calendar?view=overdue" tone={summary.tasks_overdue ? "danger" : "success"} />
+        <StatCard label="Sin novedades" value={`${healthyPct}%`} icon={HeartPulse} hint="De los animales activos" tone="success" />
+        <StatCard label="Sospechas de brote" value={n(summary.outbreaks_suspected)} icon={AlertTriangle} hint="Casos activos marcados" href="/incidents?outbreak=1" tone={summary.outbreaks_suspected ? "danger" : "default"} />
       </section>
 
-      <section className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader>
             <div>
-              <CardTitle>Evolución de ingresos y egresos</CardTitle>
-              <CardDescription>Últimos 12 meses</CardDescription>
+              <CardTitle>Actividad sanitaria</CardTitle>
+              <CardDescription>Inspecciones realizadas y casos registrados por semana (últimas 12 semanas).</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
-              <Link href="/finance">
-                Ver finanzas <ArrowRight />
+              <Link href="/statistics">
+                Estadísticas <ArrowRight />
               </Link>
             </Button>
           </CardHeader>
           <CardContent>
-            <CashflowChart data={series} currency={ds.currency} />
-          </CardContent>
-        </Card>
-
-        <div className="grid gap-4">
-          <StatCard label="Clientes activos" value={formatNumber(cur.activeCustomers)} delta={pctChange(cur.activeCustomers, prev.activeCustomers)} hint="con compras en el período" icon={Users} />
-          <StatCard
-            label="Margen bruto de ventas"
-            value={cur.grossMargin !== null ? formatPercent(cur.grossMargin) : "—"}
-            hint={`Ganancia bruta ${money(cur.grossProfit)}`}
-            icon={TrendingUp}
-          />
-          <Card className="gap-3">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <AlertTriangle className="size-4 text-warning" /> Alertas
-              </CardTitle>
-              <Badge variant={alerts.length + opportunities.length > 0 ? "warning" : "success"}>{alerts.length + opportunities.length}</Badge>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {alerts.length === 0 && opportunities.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Todo en orden. No hay alertas importantes.</p>
-              ) : null}
-              {alerts.slice(0, 3).map((a) => (
-                <Link key={a.productId} href={`/inventory/${a.productId}`} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2 text-sm transition-colors hover:border-warning/40">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Boxes className="size-4 shrink-0 text-warning" />
-                    <span className="truncate">{a.name}</span>
-                  </span>
-                  <Badge variant={a.severity === "out" ? "destructive" : "warning"}>{a.severity === "out" ? "Agotado" : `${formatNumber(a.stock)} u.`}</Badge>
-                </Link>
-              ))}
-              {opportunities.slice(0, 3).map((o) => (
-                <Link key={o.id} href={o.href ?? "/opportunities"} className="flex items-start gap-2 rounded-lg border border-border/60 px-3 py-2 text-sm transition-colors hover:border-primary/40">
-                  <Lightbulb className={o.severity === "high" ? "mt-0.5 size-4 shrink-0 text-destructive" : "mt-0.5 size-4 shrink-0 text-warning"} />
-                  <span className="line-clamp-2">{o.title}</span>
-                </Link>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-
-      <section className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Productos más vendidos</CardTitle>
-              <CardDescription>Por ingresos en el período</CardDescription>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/inventory">
-                Inventario <ArrowRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <BarList
-              items={top.map((p) => ({
-                key: p.productId,
-                label: p.name,
-                value: p.revenue,
-                hint: `${formatNumber(p.units)} u. · margen ${formatPercent(p.marginPct)}`,
-              }))}
-              format={money}
-              emptyText="No hubo ventas de productos en este período."
-            />
+            <ActivityChart data={summary.activity} />
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Actividad reciente</CardTitle>
-              <CardDescription>Últimos movimientos registrados</CardDescription>
+              <CardTitle>Centro de alertas</CardTitle>
+              <CardDescription>Lo más urgente primero.</CardDescription>
             </div>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/alerts">
+                Todas <ArrowRight />
+              </Link>
+            </Button>
           </CardHeader>
           <CardContent>
-            {activity.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Sin actividad todavía.</p>
+            {alerts.items.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">No hay alertas pendientes.</p>
             ) : (
-              <ul className="grid gap-3">
-                {activity.map((a) => (
-                  <li key={a.id} className="flex items-start gap-3 text-sm">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{a.text}</span>
-                      <span className="text-xs text-muted-foreground">{formatDateTime(a.at)}</span>
-                    </span>
-                    {a.amount !== null ? <span className="shrink-0 font-medium tabular">{money(a.amount)}</span> : null}
+              <ul className="grid gap-2">
+                {alerts.items.map((a) => (
+                  <li key={a.id}>
+                    <Link href={alertHref(a)} className="flex items-start gap-3 rounded-lg border border-border/60 p-2.5 text-sm transition-colors hover:border-primary/40 hover:bg-accent/40">
+                      <Badge variant={ALERT_SEVERITY[a.severity].variant} className="mt-0.5 shrink-0">
+                        {ALERT_SEVERITY[a.severity].label}
+                      </Badge>
+                      <span className="min-w-0">
+                        <span className="line-clamp-2">{a.title}</span>
+                        {a.due_date ? <span className="text-xs text-muted-foreground">{relativeDue(a.due_date, today)}</span> : null}
+                      </span>
+                    </Link>
                   </li>
                 ))}
               </ul>
             )}
           </CardContent>
         </Card>
-      </section>
 
-      <Card className="mt-4 flex-row items-center justify-between gap-4 px-5">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <Sparkles className="size-5" />
-          </span>
-          <div>
-            <p className="font-medium">¿Querés entender estos números?</p>
-            <p className="text-sm text-muted-foreground">Preguntale a NEXUS AI, por ejemplo: “¿Por qué cambió mi ganancia este mes?”</p>
-          </div>
-        </div>
-        <Button asChild>
-          <Link href="/ai">
-            Preguntar <ArrowRight />
-          </Link>
-        </Button>
-      </Card>
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Animales por especie</CardTitle>
+              <CardDescription>Activos (sin bajas ni fallecidos).</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <BarList items={summary.by_species.map((s) => ({ key: s.species_id, label: s.name, value: s.count }))} format={n} emptyText="Sin animales activos." />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Estado sanitario</CardTitle>
+              <CardDescription>Distribución de todos los animales registrados.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <BarList items={statusItems} format={n} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Próximas tareas</CardTitle>
+              <CardDescription>Vencidas y de los próximos 14 días.</CardDescription>
+            </div>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/calendar">
+                Calendario <ArrowRight />
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {tasks.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Sin tareas pendientes próximas.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {tasks.map((t) => {
+                  const overdue = t.due_date < today;
+                  return (
+                    <li key={t.id} className="flex items-center gap-3 py-2 text-sm">
+                      <span className={cn("w-20 shrink-0 text-xs tabular", overdue ? "font-medium text-destructive" : "text-muted-foreground")}>{relativeDue(t.due_date, today)}</span>
+                      <Link href={`/calendar?date=${t.due_date}&task=${t.id}`} className="min-w-0 flex-1 truncate hover:text-primary">
+                        {t.title}
+                      </Link>
+                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{TASK_KIND[t.kind]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-3">
+          <CardHeader>
+            <div>
+              <CardTitle>Casos activos</CardTitle>
+              <CardDescription>Incidentes abiertos o en seguimiento.</CardDescription>
+            </div>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/incidents">
+                Ver todos <ArrowRight />
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {incidents.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">No hay casos activos.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {incidents.map((i) => (
+                  <li key={i.id}>
+                    <Link href={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm hover:text-primary">
+                      <span className="font-mono text-xs text-muted-foreground">{i.code}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{i.title}</span>
+                      {i.animals ? <span className="text-xs text-muted-foreground">{i.animals.name ?? i.animals.code}</span> : null}
+                      {i.suspected_outbreak ? <Badge variant="destructive">Sospecha de brote</Badge> : null}
+                      <Badge variant={SEVERITY[i.severity].variant}>{SEVERITY[i.severity].label}</Badge>
+                      <Badge variant={INCIDENT_STATUS[i.status].variant}>{INCIDENT_STATUS[i.status].label}</Badge>
+                      <span className="text-xs text-muted-foreground">{formatDate(i.occurred_at)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </>
   );
-}
-
-function formatPeriodRange(from: string, to: string) {
-  const f = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" });
-  const d = (s: string) => new Date(`${s}T12:00:00`);
-  return `${f.format(d(from))} – ${f.format(d(to))}`;
 }

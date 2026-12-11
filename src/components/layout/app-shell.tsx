@@ -1,69 +1,93 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Sparkles } from "lucide-react";
+import { BrainCircuit, Search } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BottomNav } from "@/components/layout/bottom-nav";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { Notifications } from "@/components/layout/notifications";
 import { OrgSwitcher, type OrgOption } from "@/components/layout/org-switcher";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { UserMenu } from "@/components/layout/user-menu";
+import { ConnectivityIndicator } from "@/components/pwa/connectivity";
+import { can } from "@/lib/auth/permissions";
 import type { OrgContext } from "@/lib/auth/session";
-import { PLAN_LABELS } from "@/lib/plans";
+import { alertHref } from "@/lib/links";
+import { getOpenAlerts, refreshAlerts } from "@/server/lookups";
 
-export function AppShell({ ctx, children }: { ctx: OrgContext; children: ReactNode }) {
+export async function AppShell({ ctx, children }: { ctx: OrgContext; children: ReactNode }) {
+  await refreshAlerts(ctx);
+  const alerts = await getOpenAlerts(ctx);
+  const critical = alerts.items.filter((a) => a.severity === "critical").length;
   const options: OrgOption[] = ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: m.role, isDemo: m.org.is_demo }));
   const current = options.find((o) => o.id === ctx.org.id)!;
-  const switcher = <OrgSwitcher current={current} options={options} planLabel={PLAN_LABELS[ctx.plan]} />;
+  const switcher = <OrgSwitcher current={current} options={options} />;
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[260px_1fr] print:block">
-      <aside className="print:hidden sticky top-0 hidden h-dvh flex-col gap-6 border-r border-border bg-sidebar px-4 py-5 lg:flex">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr] print:block">
+      <aside className="print:hidden sticky top-0 hidden h-dvh flex-col gap-5 border-r border-border bg-sidebar px-4 py-5 lg:flex">
         <Link href="/dashboard" className="px-1">
-          <Logo />
+          <Logo tagline />
         </Link>
         {switcher}
         <div className="-mx-1 flex-1 overflow-y-auto px-1 scrollbar-thin">
-          <SidebarNav />
+          <SidebarNav alertCount={alerts.total} />
         </div>
-        {ctx.plan === "free" && ctx.role === "owner" ? (
-          <div className="relative overflow-hidden rounded-xl border border-primary/30 bg-primary/10 p-4">
-            <div className="absolute -right-6 -top-6 size-20 rounded-full bg-primary/40 blur-2xl" />
-            <p className="relative text-sm font-medium">Desbloqueá NEXUS Pro</p>
-            <p className="relative mt-1 text-xs text-muted-foreground">Predicciones, más IA y más usuarios.</p>
-            <Button asChild size="sm" className="relative mt-3 w-full">
-              <Link href="/settings/billing">
-                <Sparkles />
-                Ver planes
-              </Link>
-            </Button>
-          </div>
-        ) : null}
+        <p className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
+          VETGUARD asiste la gestión sanitaria. No reemplaza la evaluación de un profesional veterinario.
+        </p>
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="print:hidden sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border/70 bg-background/75 px-4 backdrop-blur-xl sm:px-6">
-          <MobileNav header={switcher} />
+        <header className="print:hidden sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
+          <MobileNav header={switcher} alertCount={alerts.total} />
           <Link href="/dashboard" className="lg:hidden">
             <Logo />
           </Link>
+          <form action="/search" className="relative ml-2 hidden max-w-sm flex-1 md:block" role="search">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              name="q"
+              placeholder="Buscar animal, caravana, microchip, caso…"
+              aria-label="Búsqueda inteligente"
+              className="h-9 w-full rounded-lg border border-input bg-card/60 pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-[3px] focus:ring-ring/20"
+            />
+          </form>
           {ctx.org.is_demo ? (
-            <Badge variant="warning" className="hidden sm:inline-flex">
-              Empresa de demostración — datos ficticios
+            <Badge variant="warning" className="hidden xl:inline-flex">
+              Demostración — datos ficticios
             </Badge>
           ) : null}
-          <div className="ml-auto flex items-center gap-2">
-            <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
-              <Link href="/ai">
-                <Sparkles className="text-primary" />
-                Preguntar a NEXUS AI
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+            <ConnectivityIndicator />
+            <Button asChild variant="ghost" size="icon" className="md:hidden" aria-label="Buscar">
+              <Link href="/search">
+                <Search />
               </Link>
             </Button>
+            {can(ctx.role, "ai:use") ? (
+              <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
+                <Link href="/intelligence">
+                  <BrainCircuit className="text-primary" />
+                  Intelligence
+                </Link>
+              </Button>
+            ) : null}
+            <Notifications
+              total={alerts.total}
+              critical={critical}
+              items={alerts.items.map((a) => ({ id: a.id, title: a.title, detail: a.detail, severity: a.severity, href: alertHref(a) }))}
+            />
             <UserMenu name={ctx.profile?.full_name ?? null} email={ctx.user.email} />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        {ctx.org.is_demo ? (
+          <div className="border-b border-warning/20 bg-warning/10 px-4 py-1.5 text-center text-xs text-warning xl:hidden print:hidden">Organización de demostración: todos los datos son ficticios.</div>
+        ) : null}
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">{children}</main>
       </div>
+      <BottomNav />
     </div>
   );
 }

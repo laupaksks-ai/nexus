@@ -2,18 +2,24 @@ import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { Toaster } from "@/components/ui/sonner";
+import { PwaRegister } from "@/components/pwa/pwa-register";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "NEXUS — Your business. One intelligence.", template: "%s · NEXUS" },
+  title: { default: "VETGUARD — Animal Health Intelligence", template: "%s · VETGUARD" },
   description:
-    "NEXUS es la plataforma de inteligencia empresarial para pymes: finanzas, clientes, inventario y un asistente de IA que entiende tus datos.",
-  applicationName: "NEXUS",
+    "VETGUARD es la plataforma de inteligencia y gestión de sanidad animal: registro de animales, inspecciones de campo, alertas, calendario sanitario, informes y asistente de IA.",
+  applicationName: "VETGUARD",
+  appleWebApp: { capable: true, title: "VETGUARD", statusBarStyle: "black-translucent" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0a10",
+  themeColor: "#0f1726",
   colorScheme: "dark",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -22,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full font-sans">
         {children}
         <Toaster />
+        <PwaRegister />
       </body>
     </html>
   );

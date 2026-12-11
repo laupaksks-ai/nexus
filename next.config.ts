@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Every app route is per-user and per-organization (auth + RLS), so pages
-  // render dynamically; Cache Components / partial prefetching are not used.
+  // Todas las rutas de la app son por usuario y organización (auth + RLS):
+  // se renderizan dinámicamente.
   poweredByHeader: false,
   async headers() {
     return [
@@ -12,7 +12,16 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // Cámara (fotos, QR, caravanas), micrófono (dictado) y GPS (inspecciones): solo este origen.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=()" },
+        ],
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
         ],
       },
     ];

@@ -22,7 +22,7 @@ export function SignInForm({ next }: { next?: string }) {
     <form action={(fd) => void run(fd)} className="grid gap-4" noValidate>
       <input type="hidden" name="next" value={next ?? ""} />
       <FormField label="Correo electrónico" htmlFor="email" error={fieldErrors.email}>
-        <Input id="email" name="email" type="email" autoComplete="email" required placeholder="vos@empresa.com" />
+        <Input id="email" name="email" type="email" autoComplete="email" required placeholder="nombre@correo.com" />
       </FormField>
       <FormField label="Contraseña" htmlFor="password" error={fieldErrors.password}>
         <Input id="password" name="password" type="password" autoComplete="current-password" required />

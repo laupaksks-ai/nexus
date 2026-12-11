@@ -24,7 +24,7 @@ export interface OrgOption {
   isDemo: boolean;
 }
 
-export function OrgSwitcher({ current, options, planLabel }: { current: OrgOption; options: OrgOption[]; planLabel: string }) {
+export function OrgSwitcher({ current, options }: { current: OrgOption; options: OrgOption[] }) {
   const router = useRouter();
   const { run, pending } = useServerAction(switchOrganizationAction, { onSuccess: () => router.refresh() });
   return (
@@ -39,13 +39,13 @@ export function OrgSwitcher({ current, options, planLabel }: { current: OrgOptio
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{current.name}</span>
           <span className="block truncate text-xs text-muted-foreground">
-            {ROLE_LABELS[current.role]} · {planLabel}
+            {ROLE_LABELS[current.role]}{current.isDemo ? " · Demostración" : ""}
           </span>
         </span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Tus empresas</DropdownMenuLabel>
+        <DropdownMenuLabel>Tus organizaciones</DropdownMenuLabel>
         {options.map((o) => (
           <DropdownMenuItem key={o.id} onSelect={() => o.id !== current.id && void run(o.id)}>
             <span className="flex size-6 items-center justify-center rounded-md bg-muted text-[10px] font-semibold">{initials(o.name)}</span>
@@ -58,7 +58,7 @@ export function OrgSwitcher({ current, options, planLabel }: { current: OrgOptio
         <DropdownMenuItem asChild>
           <Link href="/onboarding?new=1">
             <Plus />
-            Crear empresa
+            Crear organización
           </Link>
         </DropdownMenuItem>
       </DropdownMenuContent>

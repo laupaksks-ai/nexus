@@ -1,16 +1,5 @@
 const LOCALE = "es-AR";
 
-export function formatMoney(value: number, currency = "ARS", opts: { compact?: boolean } = {}): string {
-  if (!Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(LOCALE, {
-    style: "currency",
-    currency,
-    notation: opts.compact ? "compact" : "standard",
-    maximumFractionDigits: opts.compact ? 1 : 2,
-    minimumFractionDigits: opts.compact ? 0 : 2,
-  }).format(value);
-}
-
 export function formatNumber(value: number, maxFractionDigits = 2): string {
   if (!Number.isFinite(value)) return "—";
   return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: maxFractionDigits }).format(value);
@@ -52,25 +41,6 @@ export function initials(name: string | null | undefined): string {
     .map((p) => p[0]!.toUpperCase())
     .join("");
 }
-
-export const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: "Efectivo",
-  debit: "Débito",
-  credit: "Crédito",
-  transfer: "Transferencia",
-  mercadopago: "Mercado Pago",
-  other: "Otro",
-};
-
-export const MOVEMENT_LABELS: Record<string, string> = {
-  initial: "Stock inicial",
-  purchase: "Compra",
-  sale: "Venta",
-  sale_void: "Anulación de venta",
-  adjustment_in: "Ajuste (entrada)",
-  adjustment_out: "Ajuste (salida)",
-  return: "Devolución",
-};
 
 /** "1 dic – 31 dic" style compact range (es-AR). */
 export function formatRange(from: string, to: string) {

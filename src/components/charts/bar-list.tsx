@@ -24,7 +24,7 @@ export function BarList({
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-[#9887ef] transition-[width] duration-500 group-hover:brightness-125"
+              className="h-full rounded-full bg-[#338ced] transition-[width] duration-500 group-hover:brightness-125"
               style={{ width: `${max > 0 ? Math.max((i.value / max) * 100, 2) : 0}%` }}
             />
           </div>

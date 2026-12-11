@@ -22,20 +22,21 @@ export class ForbiddenError extends AppError {
 
 /** Known database error codes (raised in SQL) mapped to user-facing messages. */
 const DB_MESSAGES: Record<string, string> = {
-  plan_limit_records: "Alcanzaste el límite de registros de tu plan. Mejorá el plan para seguir cargando datos.",
-  plan_limit_users: "Tu plan no permite más usuarios. Mejorá el plan para invitar a más personas.",
-  plan_limit_organizations: "Tu plan no permite crear más empresas.",
-  plan_limit_ai_requests: "Alcanzaste el límite mensual de consultas a NEXUS AI de tu plan.",
-  plan_limit_reports: "Alcanzaste el límite mensual de informes de tu plan.",
-  insufficient_stock: "Stock insuficiente para registrar la salida.",
-  stock_direct_update: "El stock solo se modifica registrando movimientos de inventario.",
-  transaction_linked_to_sale: "Este ingreso proviene de una venta. Anulá la venta para modificarlo.",
-  last_owner: "La empresa debe tener al menos un propietario.",
+  last_admin: "La organización debe tener al menos un administrador.",
   invitation_invalid: "La invitación no es válida o ya venció.",
   invitation_email_mismatch: "La invitación fue enviada a otro correo electrónico.",
-  sale_without_items: "La venta debe tener al menos un producto.",
-  product_not_found: "Uno de los productos no existe o está inactivo.",
-  sale_already_voided: "La venta ya fue anulada.",
+  record_voided: "El registro fue anulado y ya no puede modificarse.",
+  treatment_requires_prescriber: "Registrá qué profesional veterinario indicó el tratamiento.",
+  clinical_rule_requires_review: "Un criterio clínico solo puede activarse con la revisión de un profesional veterinario.",
+  protocol_validation_complete: "Completá los datos del profesional que valida el protocolo.",
+  validation_requires_admin: "Solo un administrador puede registrar la validación veterinaria.",
+  protocol_not_validated: "Solo los protocolos validados por un profesional veterinario generan tareas.",
+  ai_daily_limit: "Se alcanzó el límite diario de análisis de VETGUARD Intelligence para la organización.",
+  demo_exists: "Ya tenés una organización de demostración.",
+  org_limit: "Alcanzaste el máximo de organizaciones que podés crear.",
+  animals_tag_unique: "Ya existe un animal con esa caravana / identificación en la organización.",
+  animals_chip_unique: "Ya existe un animal con ese microchip en la organización.",
+  animals_org_id_code_key: "Ya existe un animal con ese identificador interno.",
   org_id_immutable: "Operación no permitida.",
   forbidden: "No tenés permisos para realizar esta acción.",
   not_authenticated: "Tu sesión expiró. Volvé a iniciar sesión.",
@@ -55,7 +56,10 @@ export function dbErrorMessage(error: PgLikeError | null | undefined): string {
     if (msg.includes(key)) return text;
   }
   if (error.code === "23505") return "Ya existe un registro con esos datos (valor duplicado).";
-  if (error.code === "23503") return "El registro está relacionado con otros datos o la referencia no es válida.";
+  if (error.code === "23503") {
+    if (msg.includes("delete")) return "No se puede eliminar porque tiene historial asociado. Para conservar la trazabilidad, dalo de baja o archivalo.";
+    return "La referencia no es válida o el registro está relacionado con otros datos.";
+  }
   if (error.code === "23514") return "Algún valor no cumple las reglas de validación.";
   if (error.code === "42501" || msg.includes("row-level security")) return DB_MESSAGES.forbidden;
   return "No se pudo completar la operación. Intentá nuevamente.";
@@ -76,9 +80,9 @@ export function fail(error: unknown): { ok: false; error: string; fieldErrors?: 
   }
   if (error instanceof AppError) return { ok: false, error: error.message };
   if (error && typeof error === "object" && ("code" in error || "message" in error)) {
-    console.error("[nexus] action error", error);
+    console.error("[vetguard] action error", error);
     return { ok: false, error: dbErrorMessage(error as PgLikeError) };
   }
-  console.error("[nexus] unexpected error", error);
+  console.error("[vetguard] unexpected error", error);
   return { ok: false, error: "Ocurrió un error inesperado." };
 }

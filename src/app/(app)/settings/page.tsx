@@ -17,8 +17,8 @@ export default async function OrganizationSettingsPage() {
       <Card className="xl:col-span-2">
         <CardHeader>
           <div>
-            <CardTitle>Datos de la empresa</CardTitle>
-            <CardDescription>Información general usada en informes y en NEXUS AI.</CardDescription>
+            <CardTitle>Datos de la organización</CardTitle>
+            <CardDescription>Información general usada en los encabezados de informes PDF y en el panel.</CardDescription>
           </div>
           {org.is_demo ? <Badge variant="warning">Demostración</Badge> : null}
         </CardHeader>
@@ -35,6 +35,8 @@ export default async function OrganizationSettingsPage() {
           <CardContent className="grid gap-2 text-sm">
             <Row label="Identificador" value={<code className="font-mono text-xs">{org.slug}</code>} />
             <Row label="Tu rol" value={ROLE_LABELS[role]} />
+            <Row label="Tipo" value={org.kind ?? "—"} />
+            <Row label="Región" value={org.region ?? "—"} />
             <Row label="Creada" value={formatDate(org.created_at)} />
           </CardContent>
         </Card>
@@ -49,9 +51,9 @@ export default async function OrganizationSettingsPage() {
           <CardContent className="flex flex-wrap gap-2">
             <LeaveOrganizationButton orgName={org.name} />
             {can(role, "organization:delete") ? <DeleteOrganizationButton orgName={org.name} /> : null}
-            {role === "owner" ? (
+            {role === "admin" ? (
               <p className="w-full text-xs text-muted-foreground">
-                Si sos el único propietario, primero asigná el rol de propietario a otro miembro desde “Equipo”.
+                Si sos el único administrador, primero asigná el rol de administrador a otro miembro desde “Equipo”.
               </p>
             ) : null}
           </CardContent>
