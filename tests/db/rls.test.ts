@@ -349,7 +349,15 @@ d("VETGUARD — seguridad e integridad de la base de datos", () => {
     const est = await as(demoUser, async (c) => (await c.query("select * from public.establishment_stats($1)", [org])).rows);
     expect(est).toHaveLength(4);
     expect(est.reduce((s: number, r: { animals: string }) => s + Number(r.animals), 0)).toBe(36);
+    const stats = await as(demoUser, async (c) => (await c.query("select public.statistics_summary($1, current_date - 365, current_date) s", [org])).rows[0].s);
+    expect(stats.totals.animals).toBe(36);
+    expect(stats.totals.incidents).toBe(6);
+    expect(stats.monthly.length).toBeGreaterThanOrEqual(12);
+    expect(stats.species.reduce((s: number, r: { animals: number }) => s + r.animals, 0)).toBe(36);
+    expect(Array.isArray(stats.top_signs)).toBe(true);
+    await expect(as(demoUser, (c) => c.query("select public.statistics_summary($1, current_date, current_date - 1)", [org]))).rejects.toThrow(/invalid_range/);
     const stranger = await createUser("stranger@demo.test");
     await expect(as(stranger, (c) => c.query("select public.dashboard_summary($1)", [org]))).rejects.toThrow(/forbidden/);
+    await expect(as(stranger, (c) => c.query("select public.statistics_summary($1, current_date - 30, current_date)", [org]))).rejects.toThrow(/forbidden/);
   });
 });

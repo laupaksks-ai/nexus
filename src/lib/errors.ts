@@ -39,6 +39,7 @@ const DB_MESSAGES: Record<string, string> = {
   animals_org_id_code_key: "Ya existe un animal con ese identificador interno.",
   org_id_immutable: "Operación no permitida.",
   forbidden: "No tenés permisos para realizar esta acción.",
+  invalid_range: "El rango de fechas no es válido (máximo 10 años).",
   not_authenticated: "Tu sesión expiró. Volvé a iniciar sesión.",
 };
 
