@@ -1,4 +1,7 @@
 import "server-only";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -12,15 +15,25 @@ import type { HealthEventKind, HealthStatus, AnimalSex, Urgency } from "@/types/
 /**
  * VETGUARD Intelligence — integración real con la API de Claude (Anthropic).
  *
- * Credenciales: ANTHROPIC_API_KEY (solo servidor). Modelo: ANTHROPIC_MODEL
+ * Credenciales: ANTHROPIC_API_KEY (solo servidor) o el perfil de `ant auth login`. Modelo: ANTHROPIC_MODEL
  * (por defecto claude-opus-5-5). Si el modelo declina una solicitud, la API
  * reintenta del lado del servidor con un modelo alternativo (`fallbacks`).
  */
 export const AI_MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5";
 export const AI_DAILY_LIMIT = Math.max(1, Number(process.env.AI_DAILY_LIMIT) || 100);
 
+/**
+ * Hay credenciales si existe una clave o token en el entorno, o un perfil de
+ * la CLI (`ant auth login`, en ~/.config/anthropic) que el SDK usa solo.
+ */
 export function aiConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE) return true;
+  try {
+    const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+    return existsSync(join(base, "anthropic"));
+  } catch {
+    return false;
+  }
 }
 
 let client: Anthropic | null = null;

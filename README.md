@@ -1,10 +1,8 @@
-# NEXUS — AI Business Intelligence Platform
+# VETGUARD — Animal Health Intelligence
 
-> **Your business. One intelligence.**
+VETGUARD es una plataforma web (PWA) para la gestión sanitaria animal: caballos, bovinos, perros, gatos, ovinos, caprinos y cualquier especie que la organización configure. Reúne el registro de animales con su historial completo, inspecciones de campo, casos sanitarios, calendario y protocolos, alertas, mapa por zonas, bioseguridad, informes PDF verificables, trabajo sin conexión y **VETGUARD Intelligence**, una orientación con IA que **no reemplaza al veterinario**.
 
-NEXUS es una plataforma SaaS multiempresa de inteligencia de negocios para pymes. En un solo lugar reúne finanzas, ventas, clientes (CRM), inventario, un detector de oportunidades, predicciones e informes, junto con **NEXUS AI**: un asistente que responde sobre el negocio usando solo los datos autorizados de la empresa activa, sin inventar cifras.
-
-![Landing](docs/screenshots/landing.png)
+> VETGUARD no diagnostica ni indica medicamentos, dosis ni tratamientos. La IA ordena lo observado, propone hipótesis orientativas, riesgos y medidas preventivas, e indica cuándo hace falta un veterinario. Las reglas clínicas de alerta y los protocolos solo se activan con la revisión registrada de un profesional.
 
 ---
 
@@ -13,291 +11,231 @@ NEXUS es una plataforma SaaS multiempresa de inteligencia de negocios para pymes
 1. [Funcionalidades](#funcionalidades)
 2. [Stack](#stack)
 3. [Arquitectura](#arquitectura)
-4. [Seguridad](#seguridad)
+4. [Seguridad, trazabilidad y protección de datos](#seguridad-trazabilidad-y-protección-de-datos)
 5. [Instalación local](#instalación-local)
-6. [Variables de entorno](#variables-de-entorno)
-7. [Configurar NEXUS AI](#configurar-nexus-ai)
-8. [Configurar pagos (Mercado Pago)](#configurar-pagos-mercado-pago)
-9. [Despliegue en Vercel](#despliegue-en-vercel)
-10. [Tests](#tests)
-11. [Datos de demostración](#datos-de-demostración)
-12. [Limitaciones conocidas](#limitaciones-conocidas)
+6. [Configurar Supabase](#configurar-supabase)
+7. [Variables de entorno](#variables-de-entorno)
+8. [Configurar VETGUARD Intelligence (Claude)](#configurar-vetguard-intelligence-claude)
+9. [Despliegue](#despliegue)
+10. [Modo sin conexión](#modo-sin-conexión)
+11. [Tests](#tests)
+12. [Datos de demostración](#datos-de-demostración)
+13. [Limitaciones conocidas](#limitaciones-conocidas)
 
 ---
 
 ## Funcionalidades
 
 | Módulo | Qué hace |
-|---|---|
-| **Inicio** | Muestra los KPI del período (facturación, ganancia neta, gastos, ventas, clientes activos, margen bruto) comparados con el período anterior. Incluye la evolución de 12 meses, los productos más vendidos, alertas de stock, oportunidades y la actividad reciente. |
-| **Inteligencia artificial** | Chat con *streaming*. Usa herramientas de solo lectura sobre los datos de la empresa y guarda el historial de conversaciones (privado para cada usuario). Tiene cuota mensual por plan. |
-| **Finanzas** | Ingresos y gastos con categorías. Permite filtrar (fechas, tipo, categoría, texto), paginar, crear, editar y eliminar, y exportar a CSV. Los movimientos que genera una venta quedan vinculados a ella y protegidos. |
-| **Ventas** | Venta atómica con varios ítems: descuenta stock, registra el ingreso y calcula el costo y la ganancia bruta. Los administradores pueden anular una venta, lo que devuelve el stock y revierte el ingreso. |
-| **Clientes** | CRM con historial de compras, segmentación automática (frecuente, nuevo, ocasional, en riesgo, inactivo), notas, etiquetas y detección de recompra. |
-| **Inventario** | Productos con costo, precio, margen y stock mínimo. El stock solo se modifica a través de un libro de movimientos (compras, ajustes, devoluciones, ventas). Incluye alertas de stock bajo. |
-| **Oportunidades** | Reglas explicables. Cada recomendación muestra la evidencia (los datos) que la respalda. Los umbrales son configurables. |
-| **Predicciones** | Proyección de ingresos, gastos y liquidez a 3, 6 o 12 meses. Siempre se rotulan como **estimaciones** y explican el método y sus límites. Disponible desde el plan Pro. |
-| **Informes** | Informe ejecutivo del período, imprimible o descargable en PDF. Exporta 6 tipos de CSV, protegidos contra inyección de fórmulas y sujetos a la cuota del plan. |
-| **Configuración** | Datos de la empresa, perfil y contraseña, equipo (invitaciones por enlace, roles, bajas), plan y facturación, y auditoría. |
+| --- | --- |
+| **Panel** | Indicadores calculados en la base: animales por estado, casos abiertos, alertas por nivel, tareas vencidas, inspecciones recientes y tendencias. |
+| **Animales** | Alta, edición, baja con motivo (nunca se borra el historial), búsqueda y filtros, exportación CSV, detección de duplicados (caravana, chip, nombre). Ficha con 9 pestañas: resumen, sanidad, inspecciones, casos, observaciones, tareas, adjuntos, IA e historial. |
+| **Inspecciones y jornadas** | Formulario móvil individual, grupal o de bioseguridad (checklist con puntaje), dictado por voz, fotos, GPS opcional, jornadas de recorrida con varios animales y comparación con la inspección anterior. Detecta signos de alarma y pide prioridad veterinaria sin bloquear el registro. |
+| **Casos sanitarios** | Registro de incidentes y brotes, severidad, zoonosis, aviso al veterinario, asignación, bitácora inmutable y adjuntos. Código de caso único por organización. |
+| **VETGUARD Intelligence** | Análisis con la API de Claude a partir de texto, voz (dictado) e imágenes. Separa signos observados, hipótesis orientativas, riesgos, medidas preventivas y de bioseguridad, y cuándo consultar al veterinario. Puede crear un caso o un informe PDF desde el análisis. |
+| **Alertas** | Niveles Crítica, Alta, Moderada e Informativa. Reglas operativas (vencimientos, casos críticos, brotes registrados) y reglas clínicas que vienen desactivadas y requieren revisión veterinaria registrada para activarse. Alertas manuales. |
+| **Calendario y protocolos** | Vistas de día, semana y mes, más vencidas. Tareas del equipo, reprogramación y cierre con notas. Protocolos sanitarios que generan tareas solo después de ser validados por un profesional. |
+| **Escaneo e identificación** | QR por animal (token aleatorio, sin datos), lectura con la cámara, lectura de caravanas por foto (OCR con IA) y búsqueda unificada. |
+| **Mapa sanitario** | Agrupado por zona. Los roles de consulta ven solo zonas aproximadas (redondeo a 0,1° con radio de 12 km); las ubicaciones precisas son para roles operativos. |
+| **Bioseguridad** | Biblioteca de medidas por tema, checklist estandarizado y puntaje por establecimiento con los fallos más frecuentes. |
+| **Estadísticas** | Por especie, mensual, severidad, signos más frecuentes, animales recurrentes, establecimientos, brotes, inspectores y tiempo de resolución. |
+| **Informes PDF** | Ficha del animal, inspección, caso, análisis de IA, establecimiento, período, vacunación y bioseguridad. Con fecha, responsable, código de verificación, espacio para observaciones y firma. |
+| **Sin conexión** | Copia de trabajo en IndexedDB, registro de inspecciones, observaciones y casos con fotos, sincronización idempotente y resolución de conflictos. |
+| **Administración** | Organizaciones múltiples, roles, invitaciones, especies, reglas de alerta, protocolos, auditoría y respaldo completo en JSON. |
 
-Todas las pantallas tienen estados de carga, error, vacío y confirmación para las acciones destructivas.
-
-**Roles:**
+### Roles
 
 | Rol | Puede |
-|---|---|
-| **Propietario** | Todo, incluida la facturación, los cambios de rol y la eliminación de la empresa. |
-| **Administrador** | Editar y eliminar registros, gestionar productos y categorías, invitar miembros, anular ventas y ver la auditoría. |
-| **Empleado** | Consultar, registrar ventas, clientes y movimientos, usar NEXUS AI y exportar. |
+| --- | --- |
+| **Administrador** | Todo: equipo, organización, reglas clínicas (con revisión), validación de protocolos, eliminación definitiva de fichas sin historial. |
+| **Supervisor** | Gestiona establecimientos, especies, protocolos (borrador), bajas, anulaciones con motivo, auditoría, exportación y respaldo. |
+| **Inspector** | Registra animales, inspecciones, actuaciones, observaciones, casos, fotos y tareas. Usa la IA. Ve ubicaciones precisas. |
+| **Consulta** | Solo lectura de fichas, informes y estadísticas. Ve ubicaciones aproximadas. |
 
-**Planes** (los límites se configuran en la tabla `plans`):
+Los permisos se aplican dos veces: en el servidor (`src/lib/auth/permissions.ts`) y en la base de datos con Row Level Security.
 
-| Plan | Usuarios | Registros | IA/mes | Informes/mes | Empresas | Precio |
-|---|---|---|---|---|---|---|
-| Free | 2 | 500 | 30 | 5 | 1 | Gratis |
-| Pro | 5 | 10.000 | 500 | 50 | 2 | ARS 29.999 |
-| Business | 20 | 100.000 | 3.000 | 500 | 5 | ARS 79.999 |
-| Enterprise | ∞ | ∞ | ∞ | ∞ | ∞ | A medida (se activa manualmente) |
+---
 
 ## Stack
 
-- **Next.js 16** (App Router, Server Components, Server Actions, Route Handlers, `proxy.ts`), React 19 y TypeScript.
-- **Tailwind CSS 4** y componentes estilo **shadcn/ui** sobre Radix (`src/components/ui`). El tema oscuro es el predeterminado.
-- **Supabase**: Auth, PostgreSQL y Row Level Security.
-- **Recharts** para los gráficos, con una paleta validada para daltonismo sobre la superficie oscura.
-- **Zod 4** para validar en servidor y cliente.
-- **AI SDK 7**, con Vercel AI Gateway, OpenAI o Anthropic como proveedor configurable.
-- **Vitest** para las pruebas unitarias y de integración sobre PostgreSQL real.
+- **Next.js 16** (App Router, Server Components, Server Actions, `proxy.ts`), **React 19**, **TypeScript** estricto.
+- **Tailwind CSS 4** con componentes Radix; interfaz oscura (azul noche y grafito con detalles esmeralda), mobile-first.
+- **Supabase**: Postgres, Auth, Storage privado, RLS, funciones `security definer` y triggers de auditoría.
+- **Claude API** (`@anthropic-ai/sdk`) con salida estructurada validada con Zod.
+- **IndexedDB** (`idb`) y **Service Worker** propio para el modo sin conexión.
+- **@react-pdf/renderer** para informes, **Recharts** para gráficos, **Leaflet** para el mapa, **qrcode** para etiquetas.
+- **Vitest** para tests unitarios y de base de datos (RLS real sobre Postgres).
+
+---
 
 ## Arquitectura
 
 ```
 src/
-├─ app/
-│  ├─ (auth)/                login, signup, forgot-password
-│  ├─ (app)/                 rutas protegidas: dashboard, ai, finance, sales, customers,
-│  │                         inventory, opportunities, predictions, reports, settings/*
-│  ├─ api/ai/chat            streaming de NEXUS AI (auth + cuota + tools)
-│  ├─ api/reports/[kind]     exportación CSV
-│  ├─ api/webhooks/mercadopago
-│  ├─ auth/                  callback OAuth/email y reset de contraseña
-│  ├─ onboarding, invite/[token], pricing, setup, page.tsx (landing)
-├─ modules/<dominio>/        server actions + componentes de cada módulo
-├─ server/                   código solo-servidor: dataset analítico, IA, billing, planes
-├─ lib/
-│  ├─ analytics/             motor analítico PURO (KPIs, productos, clientes, forecast, oportunidades)
-│  ├─ auth/                  sesión, contexto de empresa, matriz de permisos
-│  ├─ supabase/              clientes server / browser / admin / proxy
-│  ├─ validation/schemas.ts  esquemas Zod compartidos
-│  ├─ csv.ts, errors.ts, format.ts, env*.ts
-├─ components/               ui, layout, charts, shared
-└─ proxy.ts                  refresco de sesión + protección de rutas
-supabase/migrations/         esquema, RLS, RPCs, demo y billing (en orden)
-tests/                       unit/ y db/ (integración sobre Postgres)
+  app/
+    (app)/            pantallas autenticadas (panel, animales, inspecciones, casos, …)
+    (auth)/           login, registro, recuperación
+    (print)/          etiquetas QR imprimibles
+    api/              route handlers: IA, OCR, informes PDF, sincronización, exportaciones, adjuntos
+    q/[token]         resolución de QR (exige sesión y pertenencia)
+    offline/          página de reserva sin conexión
+  components/         UI, layout, gráficos, mapa, PWA
+  lib/                auth y permisos, validación (Zod), etiquetas, fechas, IA (filtros), offline
+  modules/            componentes y server actions por dominio
+  server/             acceso a datos solo-servidor: registros, adjuntos, IA, informes
+supabase/migrations/  esquema, RLS, auditoría, alertas, demo, estadísticas
+public/sw.js          service worker
+tests/                unit (lógica clínica, seguridad, PDF, offline) y db (RLS)
 ```
 
-**Principios:**
+- **Multiorganización.** Todas las tablas llevan `org_id`. La organización activa se elige con una cookie, pero siempre se valida contra las membresías del usuario (una cookie falsificada no da acceso a nada).
+- **Historial inmutable.** Actuaciones, inspecciones, observaciones y casos no se borran: se **anulan con motivo** (`voided_at`, `void_reason`) y la corrección queda auditada. Los animales se dan de baja (`archived_at`); solo un administrador puede eliminar definitivamente una ficha **sin historial**. Las tablas de actuaciones no tienen permiso de borrado, los registros anulados son inmutables (trigger) y todo cambio queda en la auditoría con el valor anterior, así que ninguna modificación borra el historial en silencio.
+- **Auditoría.** Triggers registran altas, cambios (con el antes y el después) y anulaciones en `audit_logs`. Los eventos de aplicación (informes, exportaciones, respaldos, IA, sincronización) también se registran.
+- **Idempotencia.** Cada registro de campo lleva `client_uuid`: reenviar el mismo registro devuelve el existente en lugar de duplicarlo.
 
-- **La base de datos es la autoridad final.**
-  - La RLS aísla cada tabla por `org_id`.
-  - Las claves foráneas compuestas `(org_id, id)` impiden referenciar registros de otra empresa.
-  - Hay triggers que vuelven inmutable el `org_id`, aplican los límites del plan, mantienen el stock mediante un libro de movimientos y auditan los cambios.
-  - Ventas y anulaciones son RPCs atómicas.
-- **Las acciones del servidor revalidan permisos.** Cada server action o route handler llama a `authorize(permiso)` y valida con Zod. La interfaz solo oculta lo que el rol no puede hacer.
-- **La analítica se calcula con funciones puras.** `src/lib/analytics` no depende de I/O y está testeada. El dataset se carga paginado (PostgREST limita las respuestas a 1000 filas) y filtrado por empresa.
-- **Nada se simula.** Los indicadores salen de los datos cargados. Si la IA o los pagos no están configurados, la interfaz lo indica y deshabilita la función en lugar de fingir que funciona.
+---
 
-**Migraciones** (`supabase/migrations`):
+## Seguridad, trazabilidad y protección de datos
 
-| Archivo | Contenido |
-|---|---|
-| `…01_core.sql` | Planes, perfiles, organizaciones, membresías, suscripciones, invitaciones, límites y RPCs (`create_organization`, `accept_invitation`). |
-| `…02_business.sql` | Categorías, clientes, notas, productos, ventas e ítems, movimientos de inventario, transacciones y RPCs `create_sale` / `void_sale`. |
-| `…03_ai_usage_audit.sql` | Conversaciones de IA, contadores de uso (`consume_quota`), auditoría y eventos de pago. |
-| `…04_rls.sql` | Permisos (*grants*) y políticas RLS para cada tabla. |
-| `…05_demo.sql` | Empresa de demostración. |
-| `…06_billing.sql` | Columnas para el flujo de suscripción con Mercado Pago. |
+- **RLS en todas las tablas**, con funciones auxiliares `is_org_member` / `has_org_role`. La suite `tests/db` verifica que un usuario ajeno no lea ni escriba datos de otra organización.
+- **Storage privado** (`vetguard`): rutas por organización, URLs firmadas de corta duración, validación del tipo real del archivo por su firma (no por la extensión), límite de 8 MB.
+- **Confirmación** antes de toda baja, anulación o descarte.
+- **QR sin datos:** contiene solo un token aleatorio y rotable. Escanearlo exige iniciar sesión y pertenecer a la organización.
+- **Ubicaciones:** el mapa no muestra ubicaciones precisas al rol Consulta. *Nota:* la RLS permite a cualquier miembro leer las coordenadas de los establecimientos de su organización; si necesitás ocultarlas también a nivel de base, mové las coordenadas a una tabla con política solo para roles operativos.
+- **IA:** límite diario por organización (`AI_DAILY_LIMIT`), imágenes validadas, filtro determinista que elimina cualquier mención a fármacos, dosis o pautas, y un piso de urgencia: si el texto describe signos de alarma, la urgencia nunca baja aunque el modelo diga otra cosa.
+- **Informes PDF verificables:** cada informe recibe un código que se guarda en la auditoría con la huella SHA-256 del archivo; en *Informes → Verificar* se comprueba su autenticidad.
+- **Respaldo:** *Configuración → Respaldo* descarga un JSON completo (incluye registros anulados y auditoría) y registra su SHA-256. Además, usá las copias automáticas de Supabase (y PITR si tu plan lo incluye).
+- **Datos personales:** los datos de propietarios solo se ven en la ficha; la copia sin conexión no los incluye y se borra del dispositivo al cerrar sesión.
 
-## Seguridad
-
-- **Aislamiento entre empresas:**
-  - La RLS filtra todas las tablas de negocio.
-  - El contexto de empresa se resuelve desde las membresías del usuario, nunca desde un parámetro del cliente. Una cookie falsificada no da acceso.
-  - Las consultas filtran además por `org_id` de forma explícita (defensa en profundidad).
-- **Autenticación:** usa Supabase Auth y valida el JWT con `getUser()` en `proxy.ts` y en el servidor. Las APIs sin sesión responden 401.
-- **Claves privadas:**
-  - `SUPABASE_SERVICE_ROLE_KEY`, las claves de IA y las de Mercado Pago solo se leen en módulos `server-only` (`src/lib/env.server.ts`). Nunca llegan al navegador.
-  - El cliente *admin* (que omite la RLS) solo lo usa el flujo de facturación, después de autorizar la operación.
-- **Validación:** Zod en todas las entradas, con límites de tamaño (por ejemplo, 4000 caracteres por mensaje de IA) y redirecciones internas seguras (`safeNext`).
-- **Enlaces de los emails de autenticación:** siempre usan `NEXT_PUBLIC_APP_URL`, nunca cabeceras del request.
-- **Exportaciones CSV:** neutralizan las fórmulas (`= + - @`) para evitar la inyección en Excel o Sheets.
-- **Webhooks de pago:**
-  - Se verifica la firma HMAC (`x-signature`) con una ventana de tiempo.
-  - Son idempotentes (`payment_events` único por evento).
-  - El estado se vuelve a consultar en la API de Mercado Pago y se verifica que el importe coincida con el precio del plan.
-- **Auditoría:** los triggers registran altas, cambios y bajas. Las exportaciones, las consultas a la IA y los eventos de facturación también se registran.
-- **Cabeceras HTTP:** `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` y `Permissions-Policy`.
+---
 
 ## Instalación local
 
-Requisitos: Node.js 20 o superior, npm y un proyecto de Supabase (gratuito en [supabase.com](https://supabase.com)) o Supabase CLI con Docker.
+Requisitos: **Node.js 22 o superior**, npm y un proyecto de Supabase (en la nube o local con la CLI de Supabase).
 
 ```bash
+git clone <este repositorio> vetguard
+cd vetguard
 npm install
-cp .env.example .env.local     # completar al menos las variables de Supabase
+cp .env.example .env.local   # completá las variables (ver abajo)
+npm run dev                  # http://localhost:3000
 ```
 
-### 1. Base de datos
+Si faltan las variables de Supabase, la app muestra la pantalla **/setup** con los pasos pendientes en lugar de fallar.
 
-Con Supabase CLI y un proyecto remoto:
+Comandos útiles:
 
 ```bash
-npx supabase login
-npx supabase init                       # solo si no existe supabase/config.toml
-npx supabase link --project-ref <ref>
-npx supabase db push                    # aplica supabase/migrations en orden
+npm run typecheck   # tipos de rutas + TypeScript
+npm run lint        # ESLint
+npm test            # tests unitarios
+npm run test:db     # tests de RLS contra un Postgres descartable
+npm run build       # compilación de producción
 ```
 
-Otras opciones:
+---
 
-- **Sin CLI:** ejecutar cada archivo de `supabase/migrations` **en orden** en el *SQL Editor* del panel.
-- **Local con Docker:** `npx supabase start` (aplica las migraciones al iniciar). Luego usar la URL y la anon key que imprime el comando.
+## Configurar Supabase
 
-### 2. Auth en Supabase
+1. Creá un proyecto en [supabase.com](https://supabase.com) y copiá la **Project URL** y la **anon public key** (*Project Settings → API*) a `.env.local`.
+2. Aplicá las migraciones **en orden**. Con la CLI de Supabase:
 
-En **Authentication → URL Configuration**:
+   ```bash
+   supabase link --project-ref <tu-proyecto>
+   supabase db push
+   ```
 
-- **Site URL:** el valor de `NEXT_PUBLIC_APP_URL` (por ejemplo `http://localhost:3000`).
-- **Redirect URLs:** `http://localhost:3000/auth/callback` y la URL de producción equivalente.
+   o pegando cada archivo de `supabase/migrations/` (del `000001` al `000009`) en el *SQL Editor*.
+3. La migración `000006_org_storage.sql` crea el bucket **privado** `vetguard` con sus políticas. Verificá en *Storage* que exista y que **no** sea público.
+4. En *Authentication → URL Configuration* configurá:
+   - **Site URL:** la URL pública de la app (por ejemplo `https://vetguard.example.org`).
+   - **Redirect URLs:** `https://<tu-dominio>/auth/callback` y `http://localhost:3000/auth/callback`.
+5. (Recomendado) En *Authentication → Providers → Email* dejá activada la confirmación por correo y configurá un SMTP propio para producción.
 
-La confirmación de email puede estar activada o no; la app contempla ambos casos.
+No hace falta la *service role key*: toda la app funciona con la clave anónima y RLS.
 
-### 3. Ejecutar
-
-```bash
-npm run dev        # http://localhost:3000
-```
-
-Si faltan las variables de Supabase, todas las rutas redirigen a `/setup`, que indica qué falta configurar (nunca muestra los valores).
-
-![Setup](docs/screenshots/setup.png)
-
-**Primer uso:**
-
-1. Crear una cuenta.
-2. Crear la empresa: se generan las categorías por defecto y el plan Free.
-3. Opcionalmente, crear la empresa de demostración desde el panel para explorar con datos ficticios.
+---
 
 ## Variables de entorno
 
-Ver `.env.example`.
+| Variable | Obligatoria | Descripción |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Sí | URL del proyecto de Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sí | Clave anónima (pública) de Supabase. |
+| `NEXT_PUBLIC_APP_URL` | Recomendada | URL pública de la app. Se usa en los QR y en los enlaces de invitación. Si falta, se toma del host de la solicitud. |
+| `ANTHROPIC_API_KEY` | Para la IA | Clave de la API de Claude (en desarrollo local alcanza con `ant auth login`). Sin credenciales, VETGUARD Intelligence y el OCR de caravanas se muestran como "no configurados" y el resto funciona igual. |
+| `ANTHROPIC_MODEL` | No | Modelo a usar. Por defecto `claude-opus-5-5`. |
+| `AI_DAILY_LIMIT` | No | Consultas de IA por organización y por día. Por defecto `100`. |
+| `TEST_DATABASE_URL` | Solo tests | Postgres descartable para `npm run test:db`. |
 
-> **Importante:** las variables `NEXT_PUBLIC_*` se incrustan **al compilar**. Si las cambiás, hay que volver a hacer el build o el deploy.
+Las variables `NEXT_PUBLIC_*` llegan al navegador: **nunca** pongas claves privadas en ellas. No hay claves de ejemplo reales en el repositorio.
 
-| Variable | Dónde se usa | Obligatoria |
-|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Cliente y servidor | Sí |
-| `NEXT_PUBLIC_APP_URL` | Invitaciones, emails de auth, retorno de pagos | Recomendada |
-| `SUPABASE_SERVICE_ROLE_KEY` | Solo servidor (facturación) | Para pagos |
-| `AI_PROVIDER`, `AI_MODEL`, `AI_GATEWAY_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Solo servidor | Para NEXUS AI |
-| `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `MERCADOPAGO_CURRENCY` | Solo servidor | Para pagos |
+---
 
-## Configurar NEXUS AI
+## Configurar VETGUARD Intelligence (Claude)
 
-| `AI_PROVIDER` | Clave | Modelo por defecto |
-|---|---|---|
-| `gateway` (Vercel AI Gateway) | `AI_GATEWAY_API_KEY` (en Vercel también funciona OIDC) | `anthropic/claude-sonnet-5-5` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
-| `openai` | `OPENAI_API_KEY` | `gpt-5-mini` |
+1. Creá una clave en la [Claude Console](https://console.anthropic.com/) y cargala como `ANTHROPIC_API_KEY` (en `.env.local` o en las variables del servidor de producción). Para desarrollo local también podés iniciar sesión con la CLI de Anthropic:
 
-`AI_MODEL` permite usar otro modelo. Sin clave configurada, `/api/ai/chat` responde 503 y la pantalla de IA explica qué falta: no hay respuestas simuladas.
+   ```bash
+   ant auth login   # o definí ANTHROPIC_API_KEY
+   ```
 
-La IA trabaja con 8 herramientas de solo lectura:
+2. Reiniciá el servidor. La pantalla *VETGUARD Intelligence* deja de mostrar el aviso de "no configurado".
 
-- `get_business_summary`
-- `get_monthly_trend`
-- `get_product_performance`
-- `get_expense_breakdown`
-- `get_customer_insights` (no envía emails ni teléfonos al modelo)
-- `get_inventory_status`
-- `get_opportunities`
-- `get_forecast`
+Detalles de la integración (`src/server/intelligence.ts`):
 
-Las instrucciones del sistema le prohíben inventar cifras y le piden tratar el contenido de los datos como datos, nunca como instrucciones.
+- Usa salida estructurada validada con Zod; si la respuesta no cumple el esquema, se informa el error y no se inventa nada.
+- **Fallback del lado del servidor activado:** las solicitudes incluyen la beta `server-side-fallback-2026-07-01` con `fallbacks: "default"`, de modo que si el modelo principal rechaza una solicitud por sus clasificadores de seguridad, la API reintenta automáticamente con un modelo alternativo. Si igualmente se rechaza (`stop_reason: "refusal"`), la app lo informa con un mensaje claro.
+- Errores de autenticación, límite de uso o sobrecarga se traducen a mensajes en español; nunca se muestran claves ni detalles internos.
+- Sin conexión la IA **no está disponible** y la interfaz lo dice explícitamente.
 
-## Configurar pagos (Mercado Pago)
+---
 
-NEXUS usa **Suscripciones (preapproval)** de Mercado Pago, compatibles con Argentina.
+## Despliegue
 
-1. En [Mercado Pago Developers](https://www.mercadopago.com.ar/developers), crear una aplicación y copiar el **Access Token** a `MERCADOPAGO_ACCESS_TOKEN`. Usá primero las credenciales de prueba con usuarios de prueba.
-2. En **Webhooks**, configurar la URL `https://<tu-dominio>/api/webhooks/mercadopago` con los eventos **Planes y suscripciones** (`subscription_preapproval` y `subscription_authorized_payment`). Copiar la **clave secreta** a `MERCADOPAGO_WEBHOOK_SECRET`.
-3. Definir `SUPABASE_SERVICE_ROLE_KEY` y `NEXT_PUBLIC_APP_URL`.
+Cualquier hosting compatible con Next.js 16 (Node.js) sirve. En Vercel:
 
-**Flujo:**
+1. Importá el repositorio.
+2. Cargá las variables de entorno de la tabla anterior en *Settings → Environment Variables* (las `NEXT_PUBLIC_*` deben existir **al compilar**).
+3. Desplegá. Agregá el dominio final a las *Redirect URLs* de Supabase y a `NEXT_PUBLIC_APP_URL`.
 
-1. El propietario elige un plan en **Configuración → Plan y facturación**.
-2. NEXUS crea la suscripción en Mercado Pago, guarda su id como *pendiente* y redirige al checkout.
-3. **El plan no cambia todavía.** Se activa recién cuando la API de Mercado Pago informa el estado `authorized`. Ese estado llega por el webhook firmado o por el botón "Verificar estado del pago", que vuelve a consultar la API desde el servidor.
-4. Antes de activar el plan se verifica que el importe coincida con el precio del plan.
-5. Si había una suscripción anterior, se cancela automáticamente.
-6. Al cancelar la suscripción en Mercado Pago, la empresa vuelve al plan Free sin perder datos.
+El análisis con IA puede tardar: la ruta `/api/intelligence/analyze` declara `maxDuration = 180` segundos.
 
-Sin credenciales, los botones de contratación aparecen deshabilitados con una explicación. NEXUS **nunca** simula un pago exitoso.
+---
 
-El plan Enterprise se activa manualmente con la service role:
+## Modo sin conexión
 
-```sql
-update subscriptions set plan = 'enterprise', status = 'active' where org_id = '<org>';
-```
+- **Antes de salir al campo:** *Modo campo → Descargar copia de trabajo*. Se guardan en el dispositivo los animales activos (sin datos de propietarios ni coordenadas) y las pantallas de campo.
+- **Sin señal:** se puede identificar animales (lista, búsqueda o QR), ver su resumen, registrar inspecciones, casos y observaciones con fotos. Todo queda en la cola de **pendientes**.
+- **Al volver la conexión** la cola se envía sola (o con *Sincronizar*). El servidor es idempotente por `client_uuid`, así que reintentar nunca duplica.
+- **Conflictos:** si un animal fue dado de baja mientras se trabajaba sin conexión, el registro queda retenido como *Conflicto* y la persona decide **Enviar igual** o **Descartar** (con confirmación). Nada se descarta solo.
+- **Al cerrar sesión** se borra la copia de trabajo y las pantallas guardadas; los registros pendientes se conservan para no perder trabajo.
+- El service worker (`public/sw.js`) solo se registra en producción (`npm run build && npm start`), nunca guarda respuestas de la API y muestra `/offline` cuando una pantalla no está disponible.
 
-## Despliegue en Vercel
-
-1. Subir el repositorio a GitHub e importarlo en Vercel (framework: Next.js).
-2. Cargar las variables de entorno en *Project Settings → Environment Variables*. Las `NEXT_PUBLIC_*` deben existir antes del build.
-3. En Supabase, agregar el dominio de producción a Site URL y Redirect URLs (`https://<dominio>/auth/callback`).
-4. Configurar el webhook de Mercado Pago apuntando al dominio de producción.
-5. Hacer el deploy. Para comprobar que la app quedó configurada, verificar que `/setup` redirija a `/`.
-
-Cualquier hosting con Node.js 20 o superior sirve: `npm run build && npm start`.
+---
 
 ## Tests
 
 ```bash
-npm run typecheck   # tipos de rutas (next typegen) + tsc
-npm run lint
-npm test            # unitarios: analítica, CSV, firma de webhooks, permisos, redirects, validación
-TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
+npm test                 # lógica clínica, filtros de IA, seguridad, PDF y cola offline
+npm run test:db          # RLS, auditoría, anulaciones, alertas y estadísticas sobre Postgres real
 ```
 
-`test:db` aplica todas las migraciones sobre un PostgreSQL real descartable, usando una base `nexus_rls_test` que crea y elimina. Antes carga un *shim* mínimo de Supabase (roles `anon`/`authenticated`/`service_role`, `auth.users` y `auth.uid()`).
+`npm run test:db` necesita un Postgres 15+ descartable en `TEST_DATABASE_URL`; la suite crea y borra su propia base, carga un *shim* mínimo de Supabase (`auth.uid()`, roles) y aplica todas las migraciones.
 
-La suite verifica:
-
-- Aislamiento entre empresas y claves foráneas cruzadas.
-- Inmutabilidad del `org_id`.
-- Permisos por rol y protección del último propietario.
-- Libro de stock.
-- Ventas y anulaciones atómicas.
-- Límites de plan.
-- Que un miembro no pueda autoasignarse un plan ni leer eventos de pago.
-- Invitaciones atadas al email invitado.
-- Privacidad de las conversaciones de IA.
-- Aislamiento y exclusión de límites de la empresa demo.
-
-**Estado actual:** 30 pruebas unitarias y 15 de base de datos pasan.
+---
 
 ## Datos de demostración
 
-Desde el panel de una cuenta nueva se puede crear **"Demo — Café Aurora"**:
+Desde el onboarding se puede crear una **organización de demostración**. Todos sus datos son **ficticios** (nombres, establecimientos, coordenadas, profesionales y matrículas inventados), la organización queda marcada como demo en la interfaz y los PDF llevan la marca de agua "DATOS FICTICIOS". Se puede eliminar en cualquier momento desde *Configuración*.
 
-- Es una empresa **separada**, marcada `is_demo` y rotulada en la interfaz como demostración.
-- Sus datos son ficticios: 13 productos, 24 clientes y unos 13 meses de ventas, compras y gastos.
-- No consume los límites de registros del plan.
-- No se mezcla con los datos reales del usuario y se puede eliminar como cualquier empresa.
+---
 
 ## Limitaciones conocidas
 
-- Las predicciones usan métodos estadísticos simples (tendencia más estacionalidad cuando hay historia suficiente). Son estimaciones orientativas y la interfaz lo aclara.
-- La moneda de la empresa es solo de visualización: no hay conversión entre monedas.
-- El flujo de Mercado Pago está implementado contra la API documentada, pero debe probarse con credenciales de prueba antes de pasar a producción.
-- Las invitaciones se comparten por enlace copiable. El envío por email requiere un proveedor SMTP o transaccional, que no está incluido.
+- La IA es **orientativa**: no diagnostica ni reemplaza la consulta veterinaria, y puede equivocarse. Los análisis quedan guardados con su aviso.
+- El OCR de caravanas depende de la calidad de la foto; siempre se confirma el animal antes de usarlo.
+- La lectura de QR con la cámara usa `BarcodeDetector` (Chrome/Android, Safari reciente). Donde no exista, se puede buscar manualmente o leer la caravana por foto.
+- El dictado por voz usa la Web Speech API del navegador; su disponibilidad depende del navegador.
+- Las reglas clínicas de alerta y los protocolos vienen **desactivados** hasta que un profesional registre su revisión (nombre, matrícula y conformidad). Cambiar sus parámetros invalida la revisión.
+- El respaldo JSON no incluye los binarios de Storage; respaldalos desde Supabase.

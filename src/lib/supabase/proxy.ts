@@ -19,7 +19,7 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!url || !key) {
-    if (pathname.startsWith("/setup") || pathname.startsWith("/_next")) return NextResponse.next();
+    if (pathname.startsWith("/setup") || pathname.startsWith("/_next") || pathname === "/offline") return NextResponse.next();
     return NextResponse.redirect(new URL("/setup", request.url));
   }
 
