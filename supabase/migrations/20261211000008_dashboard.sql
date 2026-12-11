@@ -78,3 +78,33 @@ end;
 $$;
 
 grant execute on function public.dashboard_summary(uuid, date) to authenticated;
+
+-- Indicadores por establecimiento (listado, mapa sanitario e informes).
+create or replace function public.establishment_stats(p_org uuid)
+returns table (
+  establishment_id uuid,
+  animals bigint,
+  follow_up bigint,
+  active_incidents bigint,
+  outbreaks bigint,
+  last_inspection timestamptz,
+  inspections_30d bigint
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select e.id,
+    (select count(*) from public.animals a where a.org_id = p_org and a.establishment_id = e.id and a.archived_at is null),
+    (select count(*) from public.animals a where a.org_id = p_org and a.establishment_id = e.id and a.archived_at is null
+       and a.health_status in ('observation', 'sick', 'treatment', 'isolation')),
+    (select count(*) from public.incidents i where i.org_id = p_org and i.establishment_id = e.id and i.status in ('open', 'monitoring')),
+    (select count(*) from public.incidents i where i.org_id = p_org and i.establishment_id = e.id and i.status in ('open', 'monitoring') and i.suspected_outbreak),
+    (select max(performed_at) from public.inspections n where n.org_id = p_org and n.establishment_id = e.id and n.voided_at is null),
+    (select count(*) from public.inspections n where n.org_id = p_org and n.establishment_id = e.id and n.voided_at is null and n.performed_at >= now() - interval '30 days')
+  from public.establishments e
+  where e.org_id = p_org;
+$$;
+
+grant execute on function public.establishment_stats(uuid) to authenticated;

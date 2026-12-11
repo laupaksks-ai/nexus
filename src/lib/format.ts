@@ -22,9 +22,27 @@ export function formatDate(value: string | Date | null | undefined, style: "shor
   return new Intl.DateTimeFormat(LOCALE, style === "long" ? { dateStyle: "long" } : { day: "2-digit", month: "short", year: "numeric" }).format(date);
 }
 
-export function formatDateTime(value: string | Date | null | undefined): string {
+export function formatDateTime(value: string | Date | null | undefined, timeZone?: string): string {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short", timeZone }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(d);
+  }
+}
+
+/** Fecha corta de un timestamp en la zona de la organización. */
+export function formatDateIn(value: string | Date | null | undefined, timeZone?: string): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { day: "2-digit", month: "short", year: "numeric", timeZone }).format(d);
+  } catch {
+    return formatDate(d);
+  }
 }
 
 export function formatMonth(ym: string): string {

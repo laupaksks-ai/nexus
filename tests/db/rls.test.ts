@@ -346,6 +346,9 @@ d("VETGUARD — seguridad e integridad de la base de datos", () => {
     expect(summary.by_species).toHaveLength(6);
     expect(summary.incidents_active).toBeGreaterThan(0);
     expect(summary.activity).toHaveLength(12);
+    const est = await as(demoUser, async (c) => (await c.query("select * from public.establishment_stats($1)", [org])).rows);
+    expect(est).toHaveLength(4);
+    expect(est.reduce((s: number, r: { animals: string }) => s + Number(r.animals), 0)).toBe(36);
     const stranger = await createUser("stranger@demo.test");
     await expect(as(stranger, (c) => c.query("select public.dashboard_summary($1)", [org]))).rejects.toThrow(/forbidden/);
   });

@@ -61,3 +61,25 @@ export const getOpenAlerts = cache(async (ctx: OrgContext, limit = 8): Promise<{
   const items = ((data ?? []) as Alert[]).sort((a, b) => rank[a.severity] - rank[b.severity] || b.last_seen_at.localeCompare(a.last_seen_at));
   return { total: count ?? items.length, items: items.slice(0, limit) };
 });
+
+/** Evento de auditoría explícito (exportaciones, informes, QR, IA). Nunca interrumpe la operación. */
+export async function logEvent(ctx: OrgContext, action: string, entityType: string, entityId?: string | null, metadata: Record<string, unknown> = {}) {
+  const { error } = await ctx.supabase.rpc("log_event", { p_org: ctx.org.id, p_action: action, p_entity_type: entityType, p_entity_id: entityId ?? null, p_metadata: metadata });
+  if (error) console.error("[vetguard] log_event", error.message);
+}
+
+export interface EstablishmentStats {
+  establishment_id: string;
+  animals: number;
+  follow_up: number;
+  active_incidents: number;
+  outbreaks: number;
+  last_inspection: string | null;
+  inspections_30d: number;
+}
+
+export const getEstablishmentStats = cache(async (ctx: OrgContext): Promise<Map<string, EstablishmentStats>> => {
+  const { data, error } = await ctx.supabase.rpc("establishment_stats", { p_org: ctx.org.id });
+  if (error) throw error;
+  return new Map(((data ?? []) as EstablishmentStats[]).map((r) => [r.establishment_id, { ...r, animals: Number(r.animals), follow_up: Number(r.follow_up), active_incidents: Number(r.active_incidents), outbreaks: Number(r.outbreaks), inspections_30d: Number(r.inspections_30d) }]));
+});
