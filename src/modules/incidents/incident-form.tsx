@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CloudOff, Loader2, Siren } from "lucide-react";
 import { toast } from "sonner";
-import { AnimalPicker } from "@/components/animals/animal-picker";
+import { AnimalPicker, useAnimalFromUrlOffline } from "@/components/animals/animal-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -55,6 +55,10 @@ export function IncidentForm({
   const [animal, setAnimal] = useState<AnimalOption | null>(initialAnimal);
   const [establishment, setEstablishment] = useState(initialAnimal?.establishment_id ?? "");
   const [speciesId, setSpeciesId] = useState("");
+  useAnimalFromUrlOffline(!initialAnimal, (a) => {
+    setAnimal(a);
+    if (a.establishment_id) setEstablishment(a.establishment_id);
+  });
   const [affected, setAffected] = useState("1");
   const [title, setTitle] = useState(defaults.title ?? "");
   const [description, setDescription] = useState(defaults.description ?? "");

@@ -6,7 +6,7 @@ import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useMemo, useState } from "react";
 import { Camera, CheckCircle2, CloudOff, Loader2, LocateFixed, Settings2, Siren, X } from "lucide-react";
 import { toast } from "sonner";
-import { AnimalPicker } from "@/components/animals/animal-picker";
+import { AnimalPicker, useAnimalFromUrlOffline } from "@/components/animals/animal-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,6 +86,10 @@ export function InspectionForm({
   const [establishment, setEstablishment] = useState(initialEstablishment ?? initialAnimal?.establishment_id ?? "");
   const [performedAt, setPerformedAt] = useState(() => localDateTime());
   const [groupLabel, setGroupLabel] = useState("");
+  useAnimalFromUrlOffline(!initialAnimal && initialKind === "individual", (a) => {
+    setAnimal(a);
+    if (a.establishment_id) setEstablishment(a.establishment_id);
+  });
   const [groupSize, setGroupSize] = useState("");
   const [speciesId, setSpeciesId] = useState("");
   const [bcs, setBcs] = useState<number | null>(null);

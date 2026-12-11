@@ -87,3 +87,16 @@ export async function authorize(permission: Permission): Promise<OrgContext> {
   if (!can(ctx.role, permission)) throw new ForbiddenError();
   return ctx;
 }
+
+/**
+ * Like authorize(), but for an explicit organization (offline sync sends the
+ * org each record was created in, which may differ from the active one).
+ */
+export async function authorizeFor(orgId: string, permission: Permission): Promise<OrgContext> {
+  const ctx = await getOrgContext();
+  if (!ctx) throw new ForbiddenError("Tu sesión expiró o no pertenecés a ninguna organización.");
+  const m = ctx.memberships.find((x) => x.org.id === orgId);
+  if (!m) throw new ForbiddenError("No pertenecés a la organización de estos registros.");
+  if (!can(m.role, permission)) throw new ForbiddenError();
+  return { ...ctx, org: m.org, role: m.role };
+}

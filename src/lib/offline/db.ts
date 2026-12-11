@@ -188,3 +188,19 @@ export function onOutboxChange(cb: () => void) {
   window.addEventListener(EVENT, cb);
   return () => window.removeEventListener(EVENT, cb);
 }
+
+/**
+ * Borra la copia de trabajo (animales y metadatos) del dispositivo. Los
+ * registros pendientes de enviar se conservan para no perder trabajo de campo.
+ */
+export async function clearSnapshot() {
+  if (typeof indexedDB === "undefined") return;
+  const db = await offlineDb();
+  const tx = db.transaction(["meta", "animals"], "readwrite");
+  await tx.objectStore("animals").clear();
+  await tx.objectStore("meta").clear();
+  await tx.done;
+}
+
+/** Descarta un registro pendiente (y sus fotos) por decisión explícita del usuario. */
+export const discardOutboxItem = removeFromOutbox;

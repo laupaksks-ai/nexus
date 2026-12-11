@@ -47,6 +47,7 @@ const EVENT_LABELS: Record<string, string> = {
   "qr.rotated": "Regeneró el código QR de un animal",
   "ai.analysis": "Consultó a VETGUARD Intelligence",
   "sync.batch": "Sincronizó registros cargados sin conexión",
+  "offline.snapshot": "Descargó la copia de trabajo sin conexión",
 };
 
 const FILTERS: { key: string; label: string }[] = [

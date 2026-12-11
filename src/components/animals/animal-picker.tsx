@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HEALTH_STATUS } from "@/lib/labels";
-import { listOfflineAnimals } from "@/lib/offline/db";
+import { getOfflineAnimal, listOfflineAnimals } from "@/lib/offline/db";
 import { searchAnimalsAction, type AnimalOption } from "@/modules/inspections/actions";
 import type { HealthStatus } from "@/types/domain";
 
@@ -131,4 +131,29 @@ export function AnimalPicker({
       </ul>
     </div>
   );
+}
+
+/**
+ * Las pantallas de campo guardadas por el service worker se sirven sin la
+ * consulta (?animal=…), así que el servidor no puede preseleccionar el animal.
+ * Este efecto lo recupera de la URL y de la copia local cuando hace falta.
+ */
+export function useAnimalFromUrlOffline(missing: boolean, onFound: (a: AnimalOption) => void) {
+  useEffect(() => {
+    if (!missing) return;
+    const id = new URLSearchParams(window.location.search).get("animal");
+    if (!id) return;
+    let alive = true;
+    getOfflineAnimal(id)
+      .then((a) => {
+        if (alive && a)
+          onFound({ id: a.id, code: a.code, name: a.name, species_id: a.species_id, species_name: a.species_name, establishment_id: a.establishment_id, tag_number: a.tag_number, health_status: a.health_status });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // Solo al montar: la URL inicial es la que importa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 }
