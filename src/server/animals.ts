@@ -133,3 +133,27 @@ export async function findDuplicates(
   await Promise.all(tasks);
   return [...found.values()];
 }
+
+/** Animal en el formato del selector de campo (null si no existe o está de baja). */
+export async function getAnimalOption(ctx: OrgContext, id: string | null | undefined) {
+  if (!id || !UUID_RE.test(id)) return null;
+  const { data } = await ctx.supabase
+    .from("animals")
+    .select("id, code, name, species_id, establishment_id, tag_number, health_status, species(name)")
+    .eq("org_id", ctx.org.id)
+    .eq("id", id)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (!data) return null;
+  const { species, ...a } = data as unknown as {
+    id: string;
+    code: string;
+    name: string | null;
+    species_id: string;
+    establishment_id: string | null;
+    tag_number: string | null;
+    health_status: string;
+    species: { name: string } | null;
+  };
+  return { ...a, species_name: species?.name ?? "" };
+}
