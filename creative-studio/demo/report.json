@@ -1,0 +1,54 @@
+{
+  "project": "tecnolau",
+  "style": "futuristic-tech",
+  "profile": "cpu-container",
+  "duration": 24.966666666666665,
+  "outputs": [
+    {
+      "file": "exports/tecnolau/tecnolau-9x16.mp4",
+      "video": "h264 1080x1920 30/1 yuv420p",
+      "audio": "aac",
+      "duration": 24.98,
+      "durationOk": true,
+      "bitrateMbps": 6.2,
+      "loudness": {
+        "lufs": -14.15,
+        "truePeak": -0.99
+      },
+      "contactSheet": "exports/tecnolau/contact-9x16.jpg",
+      "encoder": "libx264",
+      "renderSeconds": 527
+    },
+    {
+      "file": "exports/tecnolau/tecnolau-1x1.mp4",
+      "video": "h264 1080x1080 30/1 yuv420p",
+      "audio": "aac",
+      "duration": 24.98,
+      "durationOk": true,
+      "bitrateMbps": 3.8,
+      "loudness": {
+        "lufs": -14.15,
+        "truePeak": -0.99
+      },
+      "contactSheet": "exports/tecnolau/contact-1x1.jpg",
+      "encoder": "libx264",
+      "renderSeconds": 259
+    },
+    {
+      "file": "exports/tecnolau/tecnolau-16x9.mp4",
+      "video": "h264 1920x1080 30/1 yuv420p",
+      "audio": "aac",
+      "duration": 24.98,
+      "durationOk": true,
+      "bitrateMbps": 5.1,
+      "loudness": {
+        "lufs": -14.15,
+        "truePeak": -0.99
+      },
+      "contactSheet": "exports/tecnolau/contact-16x9.jpg",
+      "encoder": "libx264",
+      "renderSeconds": 304
+    }
+  ],
+  "totalSeconds": 327
+}
