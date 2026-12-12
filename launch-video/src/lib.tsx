@@ -234,8 +234,8 @@ export const Subtitles: React.FC<{ cues: { start: number; end: number; text: str
   if (!cue) return null;
   const o = interpolate(t, [cue.start - 0.1, cue.start + 0.15, cue.end, cue.end + 0.25], [0, 1, 1, 0], clamp);
   return (
-    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: 150, pointerEvents: "none" }}>
-      <div style={{ opacity: o, translate: `0 ${(1 - o) * 8}px`, maxWidth: 1380, textAlign: "center", fontFamily: FONT, fontWeight: 400, fontSize: 38, lineHeight: 1.35, color: "#f4f8fb", letterSpacing: "0.005em", textShadow: "0 2px 18px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.9)", padding: "8px 26px", borderRadius: 12, background: "linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(2,6,14,0.45) 15%, rgba(2,6,14,0.45) 85%, rgba(0,0,0,0) 100%)" }}>
+    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: 64, pointerEvents: "none" }}>
+      <div style={{ opacity: o, translate: `0 ${(1 - o) * 8}px`, maxWidth: 1380, textAlign: "center", fontFamily: FONT, fontWeight: 400, fontSize: 36, lineHeight: 1.32, color: "#f4f8fb", letterSpacing: "0.005em", textShadow: "0 2px 18px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.9)", padding: "10px 30px", borderRadius: 14, background: "rgba(2,6,14,0.72)", backdropFilter: "blur(10px)", border: "1px solid rgba(255,255,255,0.06)" }}>
         {cue.text}
       </div>
     </AbsoluteFill>
