@@ -85,7 +85,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
         {ctx.org.is_demo ? (
           <div className="border-b border-warning/20 bg-warning/10 px-4 py-1.5 text-center text-xs text-warning xl:hidden print:hidden">Organización de demostración: todos los datos son ficticios.</div>
         ) : null}
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">{children}</main>
       </div>
       <BottomNav />
     </div>
