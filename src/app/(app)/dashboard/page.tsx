@@ -128,8 +128,11 @@ export default async function DashboardPage() {
       />
 
       {summary.outbreaks_suspected > 0 || (summary.alerts.critical ?? 0) > 0 ? (
-        <div role="alert" className="mb-4 flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm sm:flex-row sm:items-center">
-          <Siren className="size-5 shrink-0 text-destructive" />
+        <div role="alert" className="animate-fade-up mb-4 flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm sm:flex-row sm:items-center">
+          <span className="relative flex size-5 shrink-0 items-center justify-center text-destructive">
+            <span className="vg-live absolute inset-0.5 rounded-full opacity-40" aria-hidden />
+            <Siren className="relative size-5" />
+          </span>
           <p className="flex-1">
             {summary.outbreaks_suspected > 0 ? (
               <>

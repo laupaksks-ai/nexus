@@ -143,7 +143,7 @@
     to { opacity: 0; transform: scale(0.96); }
   }
   @keyframes dialog-in {
-    from { opacity: 0; transform: scale(0.96) translateY(6px); }
+    from { opacity: 0; transform: scale(0.95) translateY(10px); filter: blur(4px); }
   }
   @keyframes dialog-out {
     to { opacity: 0; transform: scale(0.97); }
@@ -251,7 +251,7 @@
   }
   /* Entrada escalonada de listas y tarjetas (solo la primera vez que aparecen). */
   .stagger > * {
-    animation: fade-up 0.38s var(--ease-out) both;
+    animation: fade-up 0.38s var(--ease-out) backwards;
   }
   .stagger > :nth-child(2) { animation-delay: 35ms; }
   .stagger > :nth-child(3) { animation-delay: 70ms; }
@@ -320,9 +320,19 @@
 /* Navegadores sin View Transitions: al menos la nueva pantalla entra suave. */
 @supports not (view-transition-name: none) {
   .vg-page {
-    animation: fade-up 0.34s var(--ease-out) both;
+    /* backwards: al terminar no deja transform, que rompería los elementos fijos. */
+    animation: fade-up 0.34s var(--ease-out) backwards;
   }
 }
+/* Cada bloque de la pantalla (encabezado, tarjetas, paneles) entra en cascada,
+ * igual en todos los módulos. */
+.vg-page > * {
+  animation: fade-up 0.38s var(--ease-out) backwards;
+}
+.vg-page > :nth-child(2) { animation-delay: 40ms; }
+.vg-page > :nth-child(3) { animation-delay: 80ms; }
+.vg-page > :nth-child(4) { animation-delay: 115ms; }
+.vg-page > :nth-child(n + 5) { animation-delay: 145ms; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -417,4 +427,70 @@
 }
 @media print {
   .vg-splash { display: none; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Microinteracciones globales
+ * ------------------------------------------------------------------------- */
+/* Íconos de los avisos: el círculo y la marca se dibujan. */
+.vg-toast-ring {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0.35;
+  animation: vg-draw 0.45s var(--ease-out) 0.05s forwards;
+}
+.vg-toast-mark {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: vg-draw 0.32s var(--ease-out) 0.28s forwards;
+}
+@keyframes vg-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Indicador vivo para alertas críticas: un halo que se expande cada tanto. */
+.vg-live {
+  position: relative;
+}
+.vg-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  animation: vg-halo 2.6s var(--ease-out) infinite;
+  pointer-events: none;
+}
+@keyframes vg-halo {
+  0% { transform: scale(1); opacity: 0.55; }
+  45%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+/* La campana se mueve una vez cuando hay alertas críticas. */
+.vg-bell-ring {
+  transform-origin: 50% 10%;
+  animation: vg-bell 0.9s var(--ease-out) 1.2s 1 both;
+}
+@keyframes vg-bell {
+  0%, 100% { transform: rotate(0); }
+  15% { transform: rotate(14deg); }
+  30% { transform: rotate(-11deg); }
+  45% { transform: rotate(7deg); }
+  60% { transform: rotate(-4deg); }
+  75% { transform: rotate(2deg); }
+}
+
+/* Gráficos: entran con una revelación de izquierda a derecha. */
+.vg-chart-reveal {
+  animation: vg-reveal 0.9s var(--ease-in-out) both;
+}
+@keyframes vg-reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.vg-bar-grow {
+  animation: vg-grow 0.7s var(--ease-out) both;
+}
+@keyframes vg-grow {
+  from { transform: scaleX(0); }
 }

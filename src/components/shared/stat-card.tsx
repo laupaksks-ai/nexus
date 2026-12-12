@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { CountUp } from "@/components/motion/count-up";
 
 export function StatCard({
   label,
@@ -37,7 +38,7 @@ export function StatCard({
           tone === "success" && "text-primary",
         )}
       >
-        {value}
+        <CountUp value={value} />
       </p>
       <div className="flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
         {hint ? <span className="truncate">{hint}</span> : null}

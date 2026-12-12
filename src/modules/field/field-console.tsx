@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { AnimatePresence, m } from "motion/react";
+import { EASE_OUT } from "@/lib/motion";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardPlus, CloudDownload, CloudOff, Loader2, NotebookPen, RefreshCw, Search, Send, Trash2, WifiOff } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -217,19 +219,37 @@ export function FieldConsole({ orgId, orgName, canWrite }: { orgId: string; orgN
             <CardDescription>Registros guardados en este dispositivo. Se envían solos al recuperar la conexión.</CardDescription>
           </div>
           <Button size="sm" onClick={syncNow} disabled={!online || syncing || outbox.length === 0}>
-            {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            Sincronizar
+            <RefreshCw className={syncing ? "animate-spin" : undefined} />
+            {syncing ? "Sincronizando…" : "Sincronizar"}
           </Button>
         </CardHeader>
         <CardContent className="grid gap-2">
-          {outbox.length === 0 ? (
-            <p className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-              <CheckCircle2 className="size-4 text-success" />
-              No hay registros pendientes en este dispositivo.
-            </p>
-          ) : (
-            outbox.map((item) => <OutboxRow key={item.client_uuid} item={item} online={online} />)
-          )}
+          {/* Al sincronizarse, cada registro sale deslizándose; el estado vacío entra con un pop. */}
+          <AnimatePresence initial={false} mode="popLayout">
+            {outbox.length === 0 ? (
+              <m.p
+                key="empty"
+                initial={{ opacity: 0, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1, transition: { duration: 0.26, ease: EASE_OUT, delay: 0.1 } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+              >
+                <CheckCircle2 className="size-4 text-success" />
+                No hay registros pendientes en este dispositivo.
+              </m.p>
+            ) : (
+              outbox.map((item) => (
+                <m.div
+                  key={item.client_uuid}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: 0.26, ease: EASE_OUT } }}
+                  exit={{ opacity: 0, x: 40, transition: { duration: 0.2, ease: EASE_OUT } }}
+                >
+                  <OutboxRow item={item} online={online} />
+                </m.div>
+              ))
+            )}
+          </AnimatePresence>
         </CardContent>
       </Card>
     </div>

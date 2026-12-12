@@ -5,6 +5,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import Script from "next/script";
 import { Splash, SPLASH_SCRIPT } from "@/components/motion/splash";
+import { MotionProvider } from "@/components/motion/motion-provider";
+import { NavProgress } from "@/components/motion/nav-progress";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -35,7 +37,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {SPLASH_SCRIPT}
         </Script>
         <Splash />
-        {children}
+        <NavProgress />
+        <MotionProvider>{children}</MotionProvider>
         <Toaster />
         <PwaRegister />
       </body>

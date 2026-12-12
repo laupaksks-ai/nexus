@@ -24,7 +24,7 @@ export function ActivityChart({ data, height = 260 }: { data: ActivityDatum[]; h
           { name: "Casos nuevos", color: SERIES[2] },
         ]}
       />
-      <div style={{ height }} role="img" aria-label="Inspecciones realizadas y casos nuevos por semana, últimas 12 semanas">
+      <div style={{ height }} className="vg-chart-reveal" role="img" aria-label="Inspecciones realizadas y casos nuevos por semana, últimas 12 semanas">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 28, left: -12, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
@@ -57,6 +57,7 @@ export function ActivityChart({ data, height = 260 }: { data: ActivityDatum[]; h
               strokeWidth={2}
               type="monotone"
               dot={false}
+              isAnimationActive={false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: CHART_INK.surface }}
             />
             <Line
@@ -66,6 +67,7 @@ export function ActivityChart({ data, height = 260 }: { data: ActivityDatum[]; h
               strokeWidth={2}
               type="monotone"
               dot={false}
+              isAnimationActive={false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: CHART_INK.surface }}
             />
           </LineChart>

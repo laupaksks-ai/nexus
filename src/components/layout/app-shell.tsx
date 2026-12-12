@@ -14,6 +14,7 @@ import { ConnectivityIndicator } from "@/components/pwa/connectivity";
 import { PageTransition } from "@/components/motion/page-transition";
 import { ScrollHeader } from "@/components/motion/scroll-header";
 import { PullToRefresh } from "@/components/motion/pull-to-refresh";
+import { EdgeSwipeBack } from "@/components/motion/edge-swipe-back";
 import { can } from "@/lib/auth/permissions";
 import type { OrgContext } from "@/lib/auth/session";
 import { alertHref } from "@/lib/links";
@@ -95,6 +96,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
         </main>
       </div>
       <BottomNav />
+      <EdgeSwipeBack />
     </div>
   );
 }
