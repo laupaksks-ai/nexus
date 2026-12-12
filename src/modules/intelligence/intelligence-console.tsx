@@ -90,7 +90,7 @@ export function IntelligenceConsole({ configured, initialAnimal, initialText, ca
       ) : !configured ? (
         <div role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
           <p className="font-medium">VETGUARD Intelligence no está configurado en este servidor.</p>
-          <p className="text-muted-foreground">Un administrador debe definir la variable ANTHROPIC_API_KEY (ver README). El resto de la plataforma funciona normalmente.</p>
+          <p className="text-muted-foreground">Un administrador debe definir la variable ANTHROPIC_API_KEY (o GEMINI_API_KEY para probar gratis; ver README). El resto de la plataforma funciona normalmente.</p>
         </div>
       ) : null}
 
