@@ -1,0 +1,90 @@
+{
+  "id": "brisa-cafe",
+  "title": "Brisa — Mañanas de Origen",
+  "brand": {
+    "name": "Brisa",
+    "product": "Café de especialidad",
+    "accent": "#c8863f",
+    "secondary": "#2b1a10",
+    "tagline": "Despacio, empieza bien.",
+    "cta": "Visita Brisa en Valencia"
+  },
+  "style": "cinematic-premium",
+  "formats": [
+    "9x16"
+  ],
+  "fps": 30,
+  "language": "es",
+  "voice": {
+    "engine": "kokoro",
+    "voice": "ef_dora",
+    "speed": 0.92
+  },
+  "music": {
+    "mode": "procedural",
+    "bpm": 90,
+    "mood": "luxury"
+  },
+  "captions": true,
+  "scenes": [
+    {
+      "id": "amanecer",
+      "kind": "hook",
+      "duration": 3.5,
+      "vo": "Valencia despierta. Y tú, sin prisa.",
+      "kicker": "Valencia · Mañana",
+      "title": "Sin\nprisa",
+      "camera": "none",
+      "transitionOut": "fade"
+    },
+    {
+      "id": "vapor",
+      "kind": "reveal",
+      "duration": 3.5,
+      "vo": "El primer vapor de la mañana huele a Brisa.",
+      "title": "Huele a\nBrisa",
+      "camera": "none",
+      "transitionOut": "light-leak"
+    },
+    {
+      "id": "origen",
+      "kind": "feature",
+      "duration": 3.5,
+      "vo": "Café de origen, elegido grano a grano.",
+      "kicker": "Café de origen",
+      "title": "Grano\na grano",
+      "camera": "none",
+      "transitionOut": "whip"
+    },
+    {
+      "id": "taza",
+      "kind": "macro",
+      "duration": 3.5,
+      "vo": "Cada taza, preparada con calma y cuidado.",
+      "title": "Hecho\ncon calma",
+      "camera": "none",
+      "transitionOut": "light-leak"
+    },
+    {
+      "id": "rincon",
+      "kind": "feature",
+      "duration": 3.5,
+      "vo": "Un rincón cálido para tus mañanas tranquilas.",
+      "kicker": "Tu rincón",
+      "title": "Cálido y\nelegante",
+      "camera": "none",
+      "transitionOut": "fade"
+    },
+    {
+      "id": "cierre",
+      "kind": "endcard",
+      "duration": 4,
+      "vo": "Brisa. Despacio, empieza bien. Visítanos en Valencia.",
+      "title": "Brisa",
+      "subtitle": "Despacio, empieza bien.",
+      "camera": "none",
+      "transitionOut": "fade"
+    }
+  ],
+  "generator": "claude"
+}

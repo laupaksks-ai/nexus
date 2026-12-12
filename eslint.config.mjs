@@ -20,6 +20,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Claude Code skills/plugins vendored by third parties.
     ".claude/**",
+    "creative-studio/**",
   ]),
 ]);
 

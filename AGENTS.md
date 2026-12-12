@@ -27,3 +27,4 @@ Usa la skill más específica para cada trabajo; no encadenes varias que hagan l
 - **Arquitectura y diagramas:** `graphify` para entender el código (grafo en `graphify-out/`, consulta con `graphify query|callers|affected`); `archify` para diagramas HTML interactivos y `archify-pr` en PRs con cambios relevantes.
 - **Texto:** `humanizer` para que textos para personas (README, copys, correos) no suenen a IA.
 - **Seguridad:** las skills de terceros se ejecutan con permisos completos del agente; no ejecutes `./setup`, scripts de instalación ni actualizaciones de skills sin confirmación del usuario.
+- **Vídeo:** `creative-studio` para crear anuncios o vídeos desde una descripción (estudio local en `creative-studio/`); `video-use` para editar metraje existente; `hyperframes` para gráficos animados en HTML; las skills `remotion:*` para trabajar en el motor. ElevenLabs es de pago: pide autorización antes de usarlo.

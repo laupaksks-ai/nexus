@@ -1,0 +1,78 @@
+{
+  "id": "tecnolau",
+  "title": "TecnoLau X1 — anuncio cinematográfico",
+  "brand": {
+    "name": "TecnoLau",
+    "product": "X1",
+    "accent": "#ff1a2d",
+    "secondary": "#ffffff",
+    "tagline": "El futuro, en tu mano.",
+    "cta": "Disponible ya"
+  },
+  "style": "futuristic-tech",
+  "formats": ["9x16"],
+  "fps": 30,
+  "language": "es",
+  "voice": { "engine": "kokoro", "voice": "em_alex", "speed": 0.92 },
+  "music": { "mode": "procedural", "bpm": 100, "mood": "dark-pulse" },
+  "captions": true,
+  "scenes": [
+    {
+      "id": "hook",
+      "kind": "hook",
+      "duration": 3.6,
+      "camera": "silhouette-rise",
+      "kicker": "TecnoLau presenta",
+      "title": "Nacido\nen la oscuridad",
+      "vo": "Nacido en la oscuridad. Forjado con luz.",
+      "transitionOut": "flash"
+    },
+    {
+      "id": "reveal",
+      "kind": "reveal",
+      "duration": 3.4,
+      "camera": "orbit-reveal",
+      "title": "TecnoLau\nX1",
+      "vo": "Esto es TecnoLau X1.",
+      "transitionOut": "glitch"
+    },
+    {
+      "id": "display",
+      "kind": "feature",
+      "duration": 3.8,
+      "camera": "screen-push",
+      "kicker": "Pantalla",
+      "stat": { "value": "6,7\"", "label": "AMOLED · 120 Hz · 3000 nits" },
+      "vo": "Pantalla de seis coma siete pulgadas, a ciento veinte hercios.",
+      "transitionOut": "whip"
+    },
+    {
+      "id": "camera",
+      "kind": "macro",
+      "duration": 3.8,
+      "camera": "macro-lens",
+      "kicker": "Cámara",
+      "stat": { "value": "200 MP", "label": "Sensor de 1\" · zoom óptico 5×" },
+      "vo": "Doscientos megapíxeles que ven lo que tus ojos no alcanzan.",
+      "transitionOut": "wipe"
+    },
+    {
+      "id": "battery",
+      "kind": "energy",
+      "duration": 3.8,
+      "camera": "spin-energy",
+      "kicker": "Batería",
+      "stat": { "value": "48 h", "label": "De 0 a 100 % en 20 minutos" },
+      "vo": "Batería para dos días. Carga completa en veinte minutos.",
+      "transitionOut": "flash"
+    },
+    {
+      "id": "end",
+      "kind": "endcard",
+      "duration": 4.4,
+      "camera": "hero-back",
+      "blenderStill": "renders/hero_blender.png",
+      "vo": "TecnoLau X1. El futuro, en tu mano."
+    }
+  ]
+}

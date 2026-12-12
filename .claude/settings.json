@@ -6,7 +6,8 @@
     "taste-skill@taste-skill": true,
     "humanizer@humanizer": true,
     "graphify@graphify": true,
-    "gstack@gstack": true
+    "gstack@gstack": true,
+    "hyperframes@hyperframes": true
   },
   "extraKnownMarketplaces": {
     "anthropic-agent-skills": {
@@ -43,6 +44,12 @@
       "source": {
         "source": "github",
         "repo": "garrytan/gstack"
+      }
+    },
+    "hyperframes": {
+      "source": {
+        "source": "github",
+        "repo": "heygen-com/hyperframes"
       }
     }
   }

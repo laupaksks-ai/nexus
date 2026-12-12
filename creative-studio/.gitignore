@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+models/
+tools/OpenMontage/
+projects/*/work/
+projects/*/resolved.json
+public/projects/
+public/uploads/
+exports/
+ui/dist/
+*.log

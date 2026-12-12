@@ -1,0 +1,55 @@
+{
+  "name": "claude-creative-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Claude Creative Studio: description -> storyboard -> voice, music, 3D, captions -> rendered video",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "build": "node pipeline/studio.mjs build",
+    "ui": "node server/server.mjs",
+    "ui:dev": "vite --config ui/vite.config.ts",
+    "ui:build": "vite build --config ui/vite.config.ts",
+    "doctor": "node pipeline/studio.mjs doctor",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/archivo-black": "^5.3.1",
+    "@fontsource/bodoni-moda": "^5.3.1",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@react-three/fiber": "^9.8.2",
+    "@remotion/bundler": "^4.0.549",
+    "@remotion/cli": "^4.0.549",
+    "@remotion/effects": "^4.0.549",
+    "@remotion/fonts": "^4.0.549",
+    "@remotion/media": "^4.0.549",
+    "@remotion/player": "^4.0.549",
+    "@remotion/renderer": "^4.0.549",
+    "@remotion/three": "^4.0.549",
+    "@remotion/transitions": "^4.0.549",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.549",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

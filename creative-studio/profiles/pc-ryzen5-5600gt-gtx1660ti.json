@@ -1,0 +1,14 @@
+{
+  "name": "PC Ryzen 5 5600GT + GTX 1660 Ti + 16 GB",
+  "notes": [
+    "6 cores / 12 threads: Remotion concurrency 6 leaves headroom for the OS, ffmpeg and Chrome's GPU process.",
+    "16 GB RAM: each Chrome render tab with WebGL uses ~350-600 MB; 6 tabs + Blender stays under ~10 GB.",
+    "GTX 1660 Ti (Turing, 6 GB): NVENC 7th gen for H.264/HEVC, CUDA for Whisper and Blender Cycles. No RT cores: CUDA is the safe Cycles backend; OptiX also runs.",
+    "The 5600GT also has Radeon integrated graphics: in Windows Settings > Display > Graphics, set Chrome/Chromium, node.exe and blender.exe to 'High performance' (GTX 1660 Ti).",
+    "Keep projects, the Remotion cache and renders on the M.2 SSD."
+  ],
+  "remotion": { "concurrency": 6, "gl": "angle", "jpegQuality": 92, "x264Preset": "medium", "offthreadVideoCacheSizeInBytes": 2147483648 },
+  "encoder": { "video": "h264_nvenc", "fallback": "libx264", "nvencArgs": ["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "14M", "-maxrate", "22M", "-bufsize", "28M", "-spatial-aq", "1", "-temporal-aq", "1", "-bf", "3"], "x264Args": ["-preset", "slow", "-crf", "17"] },
+  "whisper": { "device": "cuda", "model": "small", "fallbackDevice": "cpu" },
+  "blender": { "device": "cuda", "samples": 256 }
+}

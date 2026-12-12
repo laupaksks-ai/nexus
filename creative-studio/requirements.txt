@@ -1,0 +1,11 @@
+# Claude Creative Studio - Python side (voice, captions, audio). Python 3.12.
+kokoro-onnx==0.6.1
+faster-whisper==1.2.1
+av==15.1.0          # faster-whisper 1.2.1 breaks with PyAV >= 16 (metadata_errors)
+soundfile==0.14.0
+numpy>=2.0
+scipy>=1.13
+librosa>=0.10
+requests
+# GPU Whisper on Windows/Linux with an NVIDIA card (optional):
+#   nvidia-cublas-cu12 nvidia-cudnn-cu12==9.*

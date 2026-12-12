@@ -1,0 +1,8 @@
+{
+  "name": "CPU only (cloud container, no GPU)",
+  "notes": ["Software WebGL (SwiftShader). Use only for tests and the demo."],
+  "remotion": { "concurrency": 4, "gl": "angle", "jpegQuality": 92, "x264Preset": "medium", "offthreadVideoCacheSizeInBytes": 1073741824 },
+  "encoder": { "video": "libx264", "fallback": "libx264", "nvencArgs": [], "x264Args": ["-preset", "slow", "-crf", "17"] },
+  "whisper": { "device": "cpu", "model": "small", "fallbackDevice": "cpu" },
+  "blender": { "device": "cpu", "samples": 384 }
+}
