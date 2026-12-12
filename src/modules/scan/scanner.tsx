@@ -23,7 +23,8 @@ const TOKEN_RE = /\/q\/([0-9a-f-]{36})(?:[/?#]|$)/i;
 export function Scanner({ then, aiAvailable }: { then: "inspection" | "incident" | null; aiAvailable: boolean }) {
   const router = useRouter();
   const online = useOnline();
-  const hasDetector = useClientValue(() => "BarcodeDetector" in window, false);
+  // Lector nativo (Chrome/Android) o, si no existe (Safari en iPhone), lector propio con jsQR.
+  const hasCamera = useClientValue(() => Boolean(navigator.mediaDevices?.getUserMedia), false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [active, setActive] = useState(false);
@@ -85,16 +86,33 @@ export function Scanner({ then, aiAvailable }: { then: "inspection" | "incident"
   }
 
   useEffect(() => {
-    if (!active || !hasDetector) return;
-    const Ctor = (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
-    const detector = new Ctor({ formats: ["qr_code"] });
+    if (!active) return;
     let stopped = false;
+    let detect: ((video: HTMLVideoElement) => Promise<string | null>) | null = null;
+    const nativeCtor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
+    if (nativeCtor) {
+      const detector = new nativeCtor({ formats: ["qr_code"] });
+      detect = async (video) => (await detector.detect(video))[0]?.rawValue ?? null;
+    }
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const fallback = async (video: HTMLVideoElement) => {
+      if (!ctx || !video.videoWidth) return null;
+      const { default: jsQR } = await import("jsqr");
+      // Se analiza a resolución reducida: suficiente para un QR y rápido en el teléfono.
+      const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" })?.data ?? null;
+    };
     const tick = async () => {
       if (stopped || !videoRef.current) return;
       try {
-        const codes = await detector.detect(videoRef.current);
-        if (codes[0]?.rawValue) {
-          await handleCode(codes[0].rawValue);
+        const raw = detect ? await detect(videoRef.current).catch(() => fallback(videoRef.current!)) : await fallback(videoRef.current);
+        if (raw) {
+          await handleCode(raw);
           return;
         }
       } catch {}
@@ -104,7 +122,7 @@ export function Scanner({ then, aiAvailable }: { then: "inspection" | "incident"
     return () => {
       stopped = true;
     };
-  }, [active, hasDetector, handleCode]);
+  }, [active, handleCode]);
 
   useEffect(() => stop, [stop]);
 
@@ -135,7 +153,7 @@ export function Scanner({ then, aiAvailable }: { then: "inspection" | "incident"
         <CardHeader>
           <div>
             <CardTitle>Código QR de la etiqueta</CardTitle>
-            <CardDescription>{hasDetector ? "Apuntá la cámara al código QR del animal." : "Este navegador no lee QR desde la página: usá la cámara del teléfono (abre el enlace) o buscá abajo."}</CardDescription>
+            <CardDescription>{hasCamera ? "Apuntá la cámara al código QR del animal." : "Este navegador no permite usar la cámara desde la página: usá la app Cámara del teléfono (abre el enlace) o buscá abajo."}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="grid gap-3">
@@ -145,11 +163,11 @@ export function Scanner({ then, aiAvailable }: { then: "inspection" | "incident"
             {!active ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
                 <Camera className="size-8" />
-                {hasDetector ? "La cámara está apagada." : "Lectura de QR no disponible en este navegador."}
+                {hasCamera ? "La cámara está apagada." : "Cámara no disponible en este navegador."}
               </div>
             ) : null}
           </div>
-          {hasDetector ? (
+          {hasCamera ? (
             active ? (
               <Button variant="outline" onClick={stop}>
                 <CameraOff /> Detener cámara

@@ -276,7 +276,7 @@ export function InspectionForm({
   const activeEst = establishments;
 
   return (
-    <div className="grid gap-4 pb-28 lg:pb-0">
+    <div className="grid gap-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
       {saved && sessionId ? (
         <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-sm">
           <CheckCircle2 className="size-4 text-primary" />
@@ -648,7 +648,7 @@ export function InspectionForm({
         </Card>
       ) : null}
 
-      <div className="fixed inset-x-0 bottom-16 z-30 border-t border-border bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+      <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
         <div className="mx-auto flex max-w-3xl gap-2">
           <Button type="button" className="flex-1 lg:flex-none" disabled={saving} onClick={() => void submit(false)}>
             {saving ? <Loader2 className="animate-spin" /> : null}
