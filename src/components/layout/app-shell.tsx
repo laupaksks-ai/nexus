@@ -40,7 +40,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="print:hidden sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
+        <header className="print:hidden sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-[env(safe-area-inset-top)] gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
           <MobileNav header={switcher} alertCount={alerts.total} />
           <Link href="/dashboard" className="lg:hidden">
             <Logo />
