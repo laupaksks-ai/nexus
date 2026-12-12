@@ -135,10 +135,10 @@ export default async function AnimalsPage({ searchParams }: PageProps<"/animals"
       ) : (
         <Card className="gap-0 py-0">
           {/* Móvil: tarjetas */}
-          <ul className="divide-y divide-border md:hidden">
+          <ul className="stagger divide-y divide-border md:hidden">
             {rows.map((a) => (
               <li key={a.id}>
-                <Link href={`/animals/${a.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-accent/40">
+                <Link href={`/animals/${a.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors duration-150 active:bg-accent/50">
                   <AnimalAvatar url={a.photo_path ? photos.get(a.photo_path) : null} name={a.name ?? a.code} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">
