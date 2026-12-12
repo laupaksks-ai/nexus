@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TabNav } from "@/components/motion/tab-nav";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BellRing, ClipboardCheck, FileDown, Pencil, Printer, ShieldAlert, Sparkles } from "lucide-react";
@@ -138,29 +139,18 @@ export default async function AnimalPage({ params, searchParams }: PageProps<"/a
         </div>
       ) : null}
 
-      <nav aria-label="Secciones de la ficha" className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-border px-1 scrollbar-thin">
-        {ANIMAL_TABS.map((t) => {
-          const active = t.key === tab;
-          const count = counts[t.key];
-          return (
-            <Link
-              key={t.key}
-              href={t.key === "general" ? `/animals/${animal.id}` : `/animals/${animal.id}?tab=${t.key}`}
-              scroll={false}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "relative flex shrink-0 items-center gap-1.5 px-3 pb-3 pt-1 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                active && "text-foreground after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary",
-              )}
-            >
-              {t.label}
-              {count ? <span className="rounded-full bg-muted px-1.5 text-[10px] tabular text-muted-foreground">{count}</span> : null}
-            </Link>
-          );
-        })}
-      </nav>
+      <TabNav
+        label="Secciones de la ficha"
+        active={tab}
+        items={ANIMAL_TABS.map((t) => ({
+          key: t.key,
+          label: t.label,
+          count: counts[t.key] || undefined,
+          href: t.key === "general" ? `/animals/${animal.id}` : `/animals/${animal.id}?tab=${t.key}`,
+        }))}
+      />
 
-      <div className="animate-fade-in">
+      <div key={tab} className="animate-fade-up">
         {tab === "general" ? <GeneralTab ctx={ctx} animal={animal} names={names} canManage={can(ctx.role, "animals:archive")} isAdmin={can(ctx.role, "animals:delete")} canRotate={can(ctx.role, "qr:rotate")} canWrite={canWrite} today={today} /> : null}
         {tab === "history" ? <HistoryTab ctx={ctx} animalId={animal.id} names={names} canVoid={canVoid} tz={tz} /> : null}
         {tab === "vaccinations" || tab === "dewormings" || tab === "treatments" ? (
