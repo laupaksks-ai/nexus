@@ -68,4 +68,36 @@ describe("Gemini: llamada real con fetch simulado", () => {
       process.env = saved;
     }
   });
+
+  it("si el modelo está saturado prueba otro modelo, y el error final muestra el detalle de Google", async () => {
+    const saved = { ...process.env };
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_AUTH_TOKEN;
+    delete process.env.ANTHROPIC_PROFILE;
+    process.env.XDG_CONFIG_HOME = "/nonexistent-vetguard";
+    process.env.GEMINI_API_KEY = "test-key";
+    const urls: string[] = [];
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      if (fail && url.includes("flash-latest")) return new Response(JSON.stringify({ error: { message: "The model is overloaded." } }), { status: 503 });
+      if (fail) return new Response(JSON.stringify({ modelVersion: "gemini-2.5-flash", candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(tag) }] } }] }), { status: 200 });
+      return new Response(JSON.stringify({ error: { message: "Bad thing AIzaSyFAKEFAKEFAKEFAKE123" } }), { status: 500 });
+    }));
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 200 });
+    try {
+      const { scanTagImage } = await import("@/server/intelligence");
+      const out = await scanTagImage({ media_type: "image/jpeg", data: "AAA" });
+      expect(out.candidates[0].value).toBe("AR 123");
+      expect(urls.some((u) => u.includes("gemini-2.5-flash:"))).toBe(true);
+      fail = false;
+      const err = await scanTagImage({ media_type: "image/jpeg", data: "AAA" }).catch((e: Error) => e);
+      expect((err as Error).message).toMatch(/Gemini 500: Bad thing \*\*\*/);
+      expect((err as Error).message).not.toContain("AIza");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      process.env = saved;
+    }
+  }, 30_000);
 });

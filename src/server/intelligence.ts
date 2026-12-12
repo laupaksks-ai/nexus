@@ -326,16 +326,27 @@ export function parseGeminiResponse<T extends z.ZodType>(data: GeminiResponse, s
   return parsed.data;
 }
 
+/** Modelos a probar en orden: el configurado y alternativas gratuitas estables. */
+export function geminiModels(): string[] {
+  return [...new Set([GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])];
+}
+
+/** Detalle corto del error de Google para mostrar (nunca incluye la clave). */
+export function geminiErrorDetail(status: number, message: string | undefined): string {
+  const clean = (message ?? "").replace(/AIza[0-9A-Za-z_-]{10,}/g, "***").replace(/\s+/g, " ").trim().slice(0, 160);
+  return `Gemini ${status}${clean ? `: ${clean}` : ""}`;
+}
+
 async function generateWithGemini<T extends z.ZodType>(req: StructuredRequest<T>): Promise<{ parsed: z.infer<T>; model: string }> {
   const key = process.env.GEMINI_API_KEY!.trim();
-  const call = async (withSchema: boolean) => {
+  const call = async (model: string, withSchema: boolean) => {
     let res: Response;
     try {
-      res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+      res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(buildGeminiBody(req, withSchema)),
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(90_000),
       });
     } catch (e) {
       if (e instanceof DOMException && e.name === "TimeoutError") throw new AppError("El análisis tardó demasiado. Probá con menos imágenes o una descripción más breve.", 504);
@@ -344,20 +355,28 @@ async function generateWithGemini<T extends z.ZodType>(req: StructuredRequest<T>
     const data = (await res.json().catch(() => ({}))) as GeminiResponse;
     return { res, data };
   };
+  const isKeyError = (status: number, msg: string) => status === 401 || status === 403 || /API key/i.test(msg);
 
-  let { res, data } = await call(true);
-  // Si el modelo no acepta el esquema JSON, se reintenta pidiendo JSON y se valida acá.
-  if (res.status === 400 && /schema/i.test(data.error?.message ?? "")) ({ res, data } = await call(false));
-
-  if (!res.ok) {
-    const msg = data.error?.message ?? "";
-    console.error("[vetguard] gemini", res.status, msg);
-    if (res.status === 429) throw new AppError("Se alcanzó el límite gratuito de consultas de IA. Probá nuevamente en unos minutos.", 429);
-    if (res.status === 401 || res.status === 403 || /API key/i.test(msg)) {
-      throw new AppError("VETGUARD Intelligence no está configurado correctamente (clave de Gemini inválida). Contactá al administrador.", 503);
+  let last: { status: number; msg: string } = { status: 0, msg: "" };
+  for (const model of geminiModels()) {
+    let { res, data } = await call(model, true);
+    // Si el modelo rechaza el pedido con esquema (400), se reintenta pidiendo JSON y se valida acá.
+    if (res.status === 400 && !isKeyError(400, data.error?.message ?? "")) ({ res, data } = await call(model, false));
+    // Sobrecarga momentánea: un reintento breve con el mismo modelo.
+    if (res.status === 500 || res.status === 503) {
+      await new Promise((r) => setTimeout(r, 1200));
+      ({ res, data } = await call(model, false));
     }
-    if (res.status === 404) throw new AppError("El modelo de IA configurado no está disponible. Revisá GEMINI_MODEL.", 503);
-    throw new AppError("El servicio de IA no pudo procesar la solicitud.", 502);
+    if (res.ok) return { parsed: parseGeminiResponse(data, req.schema, req.refusalMessage), model: data.modelVersion ?? model };
+
+    const msg = data.error?.message ?? "";
+    console.error("[vetguard] gemini", model, res.status, msg);
+    last = { status: res.status, msg };
+    if (isKeyError(res.status, msg)) {
+      throw new AppError(`VETGUARD Intelligence no está configurado correctamente (clave de Gemini inválida). (${geminiErrorDetail(res.status, msg)})`, 503);
+    }
+    // 404 (modelo inexistente), 429 (cupo de ese modelo), 400, 5xx: se prueba el siguiente modelo.
   }
-  return { parsed: parseGeminiResponse(data, req.schema, req.refusalMessage), model: data.modelVersion ?? GEMINI_MODEL };
+  if (last.status === 429) throw new AppError(`Se alcanzó el límite gratuito de consultas de IA. Probá nuevamente en unos minutos. (${geminiErrorDetail(429, last.msg)})`, 429);
+  throw new AppError(`El servicio de IA no pudo procesar la solicitud. (${geminiErrorDetail(last.status, last.msg)})`, 502);
 }
