@@ -23,7 +23,7 @@ export function MonthlyChart({ data, height = 280 }: { data: MonthlyDatum[]; hei
   return (
     <div className="space-y-3">
       <Legend items={SERIES_DEF.map((s) => ({ name: s.name, color: s.color }))} />
-      <div style={{ height }} role="img" aria-label="Inspecciones, casos y casos graves por mes en el período seleccionado">
+      <div style={{ height }} className="vg-chart-reveal" role="img" aria-label="Inspecciones, casos y casos graves por mes en el período seleccionado">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 28, left: -12, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
@@ -46,6 +46,7 @@ export function MonthlyChart({ data, height = 280 }: { data: MonthlyDatum[]; hei
                 type="monotone"
                 dot={data.length <= 6 ? { r: 4, strokeWidth: 2, stroke: CHART_INK.surface, fill: s.color } : false}
                 activeDot={{ r: 5, strokeWidth: 2, stroke: CHART_INK.surface }}
+                isAnimationActive={false}
               />
             ))}
           </LineChart>
