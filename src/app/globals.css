@@ -129,6 +129,22 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Evita que un texto largo (títulos truncados, tablas) ensanche la cuadrícula
+     más allá de la pantalla: en el celular eso obligaba a achicar toda la página. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+  html,
+  body {
+    overflow-x: clip;
+  }
+  /* Comportamiento de app: sin resaltado gris al tocar ni rebote lateral. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-x: none;
+  }
   html {
     color-scheme: dark;
   }
