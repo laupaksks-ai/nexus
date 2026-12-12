@@ -19,6 +19,9 @@ export const viewport: Viewport = {
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
+  // Comportamiento de app instalada: sin zoom al tocar campos ni pellizcar.
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
 };
 
