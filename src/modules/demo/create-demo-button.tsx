@@ -17,7 +17,7 @@ export function CreateDemoButton() {
   return (
     <Button variant="outline" disabled={pending} onClick={() => void run()}>
       {pending ? <Loader2 className="animate-spin" /> : <FlaskConical />}
-      {pending ? "Generando datos ficticios…" : "Crear empresa demo"}
+      {pending ? "Generando datos ficticios…" : "Explorar con datos ficticios"}
     </Button>
   );
 }

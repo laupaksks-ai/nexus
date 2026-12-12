@@ -5,9 +5,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { can, type Permission, type Role } from "@/lib/auth/permissions";
 import { ForbiddenError } from "@/lib/errors";
-import type { Organization, PlanTier, Profile } from "@/types/domain";
+import type { Organization, Profile } from "@/types/domain";
 
-export const ACTIVE_ORG_COOKIE = "nexus_org";
+export const ACTIVE_ORG_COOKIE = "vetguard_org";
 
 export interface OrgContext {
   supabase: Awaited<ReturnType<typeof createClient>>;
@@ -15,7 +15,6 @@ export interface OrgContext {
   profile: Profile | null;
   org: Organization;
   role: Role;
-  plan: PlanTier;
   memberships: { org: Organization; role: Role }[];
 }
 
@@ -45,10 +44,10 @@ export const getOrgContext = cache(async (): Promise<OrgContext | null> => {
   const [{ data: rows }, { data: profile }] = await Promise.all([
     supabase
       .from("memberships")
-      .select("role, organizations!inner(id, name, slug, currency, industry, timezone, is_demo, created_at)")
+      .select("role, organizations!inner(id, name, slug, kind, region, timezone, is_demo, created_at)")
       .eq("user_id", user.id)
       .order("created_at", { ascending: true }),
-    supabase.from("profiles").select("id, email, full_name, avatar_url").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("id, email, full_name, professional_id").eq("id", user.id).maybeSingle(),
   ]);
 
   const memberships = (rows ?? []).map((r) => ({
@@ -61,15 +60,12 @@ export const getOrgContext = cache(async (): Promise<OrgContext | null> => {
   const wanted = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
   const active = memberships.find((m) => m.org.id === wanted) ?? memberships[0];
 
-  const { data: plan } = await supabase.rpc("org_plan", { p_org: active.org.id });
-
   return {
     supabase,
     user,
     profile: (profile as Profile | null) ?? null,
     org: active.org,
     role: active.role,
-    plan: (plan as PlanTier) ?? "free",
     memberships,
   };
 });
@@ -87,7 +83,20 @@ export async function requireOrg(permission?: Permission): Promise<OrgContext> {
 /** For server actions & route handlers: throws instead of redirecting. */
 export async function authorize(permission: Permission): Promise<OrgContext> {
   const ctx = await getOrgContext();
-  if (!ctx) throw new ForbiddenError("Tu sesión expiró o no pertenecés a ninguna empresa.");
+  if (!ctx) throw new ForbiddenError("Tu sesión expiró o no pertenecés a ninguna organización.");
   if (!can(ctx.role, permission)) throw new ForbiddenError();
   return ctx;
+}
+
+/**
+ * Like authorize(), but for an explicit organization (offline sync sends the
+ * org each record was created in, which may differ from the active one).
+ */
+export async function authorizeFor(orgId: string, permission: Permission): Promise<OrgContext> {
+  const ctx = await getOrgContext();
+  if (!ctx) throw new ForbiddenError("Tu sesión expiró o no pertenecés a ninguna organización.");
+  const m = ctx.memberships.find((x) => x.org.id === orgId);
+  if (!m) throw new ForbiddenError("No pertenecés a la organización de estos registros.");
+  if (!can(m.role, permission)) throw new ForbiddenError();
+  return { ...ctx, org: m.org, role: m.role };
 }

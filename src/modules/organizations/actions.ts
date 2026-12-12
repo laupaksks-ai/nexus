@@ -19,14 +19,14 @@ export async function createOrganizationAction(formData: FormData): Promise<Acti
     const input = organizationSchema.parse({
       name: formData.get("name"),
       slug: formData.get("slug"),
-      currency: formData.get("currency") || "ARS",
-      industry: formData.get("industry"),
+      kind: formData.get("kind"),
+      region: formData.get("region"),
     });
     const { data, error } = await supabase.rpc("create_organization", {
       p_name: input.name,
       p_slug: input.slug,
-      p_currency: input.currency,
-      p_industry: input.industry ?? null,
+      p_kind: input.kind,
+      p_region: input.region,
     });
     if (error) {
       if (error.code === "23505") return { ok: false, error: "Ese identificador ya está en uso.", fieldErrors: { slug: ["Ya está en uso."] } };
@@ -34,7 +34,7 @@ export async function createOrganizationAction(formData: FormData): Promise<Acti
     }
     await setActiveOrg(data as string);
     revalidatePath("/", "layout");
-    return { ok: true, data: { orgId: data as string }, message: "Empresa creada." };
+    return { ok: true, data: { orgId: data as string }, message: "Organización creada." };
   } catch (e) {
     return fail(e);
   }
@@ -45,7 +45,7 @@ export async function switchOrganizationAction(orgId: string): Promise<ActionRes
     const id = z.uuid().parse(orgId);
     const ctx = await getOrgContext();
     // Only orgs the user is a member of (memberships read through RLS)
-    if (!ctx || !ctx.memberships.some((m) => m.org.id === id)) return { ok: false, error: "No pertenecés a esa empresa." };
+    if (!ctx || !ctx.memberships.some((m) => m.org.id === id)) return { ok: false, error: "No pertenecés a esa organización." };
     await setActiveOrg(id);
     revalidatePath("/", "layout");
     return { ok: true, data: undefined };
@@ -59,14 +59,14 @@ export async function updateOrganizationAction(formData: FormData): Promise<Acti
     const ctx = await authorize("organization:update");
     const input = organizationUpdateSchema.parse({
       name: formData.get("name"),
-      currency: formData.get("currency"),
-      industry: formData.get("industry"),
+      kind: formData.get("kind"),
+      region: formData.get("region"),
       timezone: formData.get("timezone"),
     });
     const { error } = await ctx.supabase.from("organizations").update(input).eq("id", ctx.org.id);
     if (error) throw error;
     revalidatePath("/", "layout");
-    return { ok: true, data: undefined, message: "Datos de la empresa actualizados." };
+    return { ok: true, data: undefined, message: "Datos de la organización actualizados." };
   } catch (e) {
     return fail(e);
   }
@@ -78,10 +78,10 @@ export async function deleteOrganizationAction(confirmName: string): Promise<Act
     if (confirmName.trim() !== ctx.org.name) return { ok: false, error: "El nombre no coincide." };
     const { error, count } = await ctx.supabase.from("organizations").delete({ count: "exact" }).eq("id", ctx.org.id);
     if (error) throw error;
-    if (!count) return { ok: false, error: "No se pudo eliminar la empresa." };
+    if (!count) return { ok: false, error: "No se pudo eliminar la organización." };
     (await cookies()).delete(ACTIVE_ORG_COOKIE);
     revalidatePath("/", "layout");
-    return { ok: true, data: undefined, message: "Empresa eliminada." };
+    return { ok: true, data: undefined, message: "Organización eliminada." };
   } catch (e) {
     return fail(e);
   }
@@ -89,9 +89,8 @@ export async function deleteOrganizationAction(confirmName: string): Promise<Act
 
 export async function inviteMemberAction(formData: FormData): Promise<ActionResult<{ inviteUrl: string }>> {
   try {
-    const ctx = await authorize("members:invite");
+    const ctx = await authorize("members:manage");
     const input = inviteSchema.parse({ email: formData.get("email"), role: formData.get("role") });
-    if (input.role === "admin" && ctx.role !== "owner" && ctx.role !== "admin") return { ok: false, error: "No podés invitar administradores." };
     const { data, error } = await ctx.supabase
       .from("invitations")
       .insert({ org_id: ctx.org.id, email: input.email, role: input.role, invited_by: ctx.user.id })
@@ -115,7 +114,7 @@ export async function inviteMemberAction(formData: FormData): Promise<ActionResu
 
 export async function revokeInvitationAction(id: string): Promise<ActionResult> {
   try {
-    const ctx = await authorize("members:invite");
+    const ctx = await authorize("members:manage");
     const { error } = await ctx.supabase.from("invitations").delete().eq("id", z.uuid().parse(id)).eq("org_id", ctx.org.id);
     if (error) throw error;
     revalidatePath("/settings/members");
@@ -145,7 +144,7 @@ export async function changeRoleAction(userId: string, role: string): Promise<Ac
 
 export async function removeMemberAction(userId: string): Promise<ActionResult> {
   try {
-    const ctx = await authorize("members:invite");
+    const ctx = await authorize("members:manage");
     const id = z.uuid().parse(userId);
     const { error, count } = await ctx.supabase.from("memberships").delete({ count: "exact" }).eq("org_id", ctx.org.id).eq("user_id", id);
     if (error) throw error;
@@ -159,12 +158,12 @@ export async function removeMemberAction(userId: string): Promise<ActionResult> 
 
 export async function leaveOrganizationAction(): Promise<ActionResult> {
   try {
-    const ctx = await authorize("business:read");
+    const ctx = await authorize("data:read");
     const { error } = await ctx.supabase.from("memberships").delete().eq("org_id", ctx.org.id).eq("user_id", ctx.user.id);
     if (error) throw error;
     (await cookies()).delete(ACTIVE_ORG_COOKIE);
     revalidatePath("/", "layout");
-    return { ok: true, data: undefined, message: "Saliste de la empresa." };
+    return { ok: true, data: undefined, message: "Saliste de la organización." };
   } catch (e) {
     return fail(e);
   }
@@ -177,7 +176,7 @@ export async function acceptInvitationAction(token: string): Promise<ActionResul
     if (error) throw error;
     await setActiveOrg(data as string);
     revalidatePath("/", "layout");
-    return { ok: true, data: undefined, message: "¡Te uniste a la empresa!" };
+    return { ok: true, data: undefined, message: "¡Te uniste a la organización!" };
   } catch (e) {
     return fail(e);
   }

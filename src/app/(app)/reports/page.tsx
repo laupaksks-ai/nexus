@@ -1,243 +1,169 @@
 import type { Metadata } from "next";
-import { Boxes, Download, FileSpreadsheet, PackageSearch, Receipt, ShoppingBag, Users } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { BadgeCheck, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { BarList } from "@/components/charts/bar-list";
-import { DeltaBadge } from "@/components/shared/delta-badge";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { PageHeader } from "@/components/shared/page-header";
-import { PeriodSelect } from "@/components/shared/period-select";
-import { customerInsights, SEGMENT_LABELS, type CustomerSegment } from "@/lib/analytics/customers";
-import { daysBetween, isPeriodPreset, PERIOD_LABELS, resolvePeriod } from "@/lib/analytics/dates";
-import { categoryBreakdown, pctChange, summarizePeriod } from "@/lib/analytics/kpis";
-import { productPerformance, stockAlerts } from "@/lib/analytics/products";
+import { can } from "@/lib/auth/permissions";
 import { requireOrg } from "@/lib/auth/session";
-import { formatDateTime, formatMoney, formatNumber, formatPercent, formatRange } from "@/lib/format";
-import { loadDataset } from "@/server/dataset";
-import { orgUsage } from "@/server/plans";
-import { PrintButton } from "@/modules/reports/print-button";
+import { addDays, todayIn } from "@/lib/dates";
+import { formatDateTime } from "@/lib/format";
+import { getEstablishments, getMembers, memberName } from "@/server/lookups";
 
 export const metadata: Metadata = { title: "Informes" };
 
-const EXPORTS = [
-  { kind: "transactions", title: "Movimientos financieros", desc: "Ingresos y gastos con categoría, cliente y medio de pago.", icon: Receipt, dated: true },
-  { kind: "sales", title: "Ventas", desc: "Cada venta con total, costo y ganancia bruta.", icon: ShoppingBag, dated: true },
-  { kind: "products", title: "Rendimiento de productos", desc: "Unidades, ingresos, margen y días de stock del período.", icon: PackageSearch, dated: true },
-  { kind: "movements", title: "Movimientos de inventario", desc: "Libro de stock: compras, ventas, ajustes y devoluciones.", icon: Boxes, dated: true },
-  { kind: "customers", title: "Clientes", desc: "Segmento, compras, ticket promedio y probabilidad de recompra.", icon: Users, dated: false },
-  { kind: "inventory", title: "Inventario actual", desc: "Stock, costo, precio, margen y valorización.", icon: FileSpreadsheet, dated: false },
-] as const;
+const FROM_RECORD = [
+  { key: "animal", title: "Ficha sanitaria del animal", where: "Desde la ficha del animal → Informe PDF." },
+  { key: "inspection", title: "Informe de inspección o relevamiento de bioseguridad", where: "Desde el detalle de cada inspección." },
+  { key: "incident", title: "Informe de caso sanitario", where: "Desde el detalle de cada caso." },
+  { key: "analysis", title: "Análisis de VETGUARD Intelligence", where: "Desde cada análisis guardado." },
+];
 
 export default async function ReportsPage({ searchParams }: PageProps<"/reports">) {
-  const ctx = await requireOrg("reports:export");
+  const ctx = await requireOrg();
   const sp = await searchParams;
-  const period = isPeriodPreset(sp.period) ? sp.period : "last_month";
-  const [ds, usage] = await Promise.all([loadDataset(ctx), orgUsage(ctx)]);
-  const money = (n: number) => formatMoney(n, ds.currency);
+  const verify = typeof sp.verify === "string" ? sp.verify.trim().toUpperCase().slice(0, 20) : "";
+  const today = todayIn(ctx.org.timezone);
+  const monthAgo = addDays(today, -30);
+  const establishments = (await getEstablishments(ctx)).filter((e) => e.active);
+  const canVerify = can(ctx.role, "audit:read");
 
-  const { current, previous } = resolvePeriod(period, ds.today);
-  const cur = summarizePeriod(ds.transactions, ds.sales, current);
-  const prev = summarizePeriod(ds.transactions, ds.sales, previous);
-  const days = daysBetween(current.from, current.to) + 1;
-  const products = productPerformance(ds.saleItems, ds.sales, ds.products, current, days).sort((a, b) => b.revenue - a.revenue);
-  const expenses = categoryBreakdown(ds.transactions, ds.categories, "expense", current);
-  const income = categoryBreakdown(ds.transactions, ds.categories, "income", current);
-  const segments = customerInsights(ds.customers, ds.sales, ds.today).reduce(
-    (acc, c) => ((acc[c.segment] = (acc[c.segment] ?? 0) + 1), acc),
-    {} as Partial<Record<CustomerSegment, number>>,
+  let verification: { found: boolean; at?: string; by?: string; report?: string; entity?: string | null } | null = null;
+  if (verify && canVerify && /^[0-9A-F-]{6,20}$/.test(verify)) {
+    const { data } = await ctx.supabase
+      .from("audit_logs")
+      .select("created_at, actor_id, metadata, entity_type, entity_id")
+      .eq("org_id", ctx.org.id)
+      .eq("action", "report.generated")
+      .eq("metadata->>code", verify)
+      .maybeSingle();
+    const members = data ? await getMembers(ctx) : [];
+    verification = data
+      ? { found: true, at: formatDateTime(data.created_at, ctx.org.timezone), by: memberName(members, data.actor_id), report: (data.metadata as { report?: string }).report, entity: data.entity_id }
+      : { found: false };
+  }
+
+  const periodForm = (type: string, title: string, description: string, withEst: boolean) => (
+    <Card key={type}>
+      <CardHeader>
+        <div>
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <form action={`/api/reports/${type}`} method="get" target="_blank" className="flex flex-wrap items-end gap-2">
+          {type !== "biosecurity" ? (
+            <>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Desde
+                <Input type="date" name="from" defaultValue={monthAgo} max={today} className="h-9 w-auto" />
+              </label>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Hasta
+                <Input type="date" name="to" defaultValue={today} max={today} className="h-9 w-auto" />
+              </label>
+            </>
+          ) : null}
+          {withEst ? (
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              Establecimiento
+              <NativeSelect name="establishment" defaultValue="" className="h-9 w-auto max-w-56">
+                <option value="">Todos</option>
+                {establishments.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+          ) : null}
+          <Button type="submit" size="sm" className="h-9">
+            <FileText /> Generar PDF
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
-  const alerts = stockAlerts(ds.products);
-  const reportQuota = usage.find((u) => u.metric === "reports");
-  const hasData = cur.revenue + cur.expenses > 0 || cur.salesCount > 0;
-
-  const rows: { label: string; cur: number; prev: number; fmt: (n: number) => string; inverse?: boolean }[] = [
-    { label: "Ingresos", cur: cur.revenue, prev: prev.revenue, fmt: money },
-    { label: "Gastos", cur: cur.expenses, prev: prev.expenses, fmt: money, inverse: true },
-    { label: "Resultado neto", cur: cur.net, prev: prev.net, fmt: money },
-    { label: "Ventas completadas", cur: cur.salesCount, prev: prev.salesCount, fmt: formatNumber },
-    { label: "Facturado en ventas", cur: cur.salesTotal, prev: prev.salesTotal, fmt: money },
-    { label: "Ganancia bruta", cur: cur.grossProfit, prev: prev.grossProfit, fmt: money },
-    { label: "Clientes activos", cur: cur.activeCustomers, prev: prev.activeCustomers, fmt: formatNumber },
-  ];
-  const range = `from=${current.from}&to=${current.to}`;
 
   return (
     <>
       <PageHeader
-        eyebrow="Informes"
-        title="Informe ejecutivo"
-        description={`${PERIOD_LABELS[period]} (${formatRange(current.from, current.to)}) comparado con ${formatRange(previous.from, previous.to)}. Calculado con los datos registrados en ${ctx.org.name}.`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <PeriodSelect value={period} />
-            <PrintButton />
-          </div>
-        }
+        eyebrow="Recursos"
+        title="Informes"
+        description="Informes PDF con diseño institucional: fecha, responsable, código de verificación, espacio para observaciones y firma. Cada emisión queda registrada en la auditoría."
       />
-
-      <div className="hidden print:block print:mb-4 text-xs text-neutral-600">
-        NEXUS · {ctx.org.name}
-        {ctx.org.is_demo ? " · DATOS FICTICIOS DE DEMOSTRACIÓN" : ""} · Generado {formatDateTime(new Date().toISOString())}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {periodForm("period", "Resumen sanitario del período", "Indicadores, especies, signos frecuentes, animales recurrentes y brotes sospechados.", false)}
+        {periodForm("vaccination", "Plan sanitario: vacunaciones y desparasitaciones", "Aplicaciones registradas y pendientes, por establecimiento.", true)}
+        {periodForm("biosecurity", "Informe de bioseguridad", "Cumplimiento del último relevamiento por establecimiento y puntos a corregir.", true)}
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Situación sanitaria de un establecimiento</CardTitle>
+              <CardDescription>Animales, seguimiento, casos activos, tareas y bioseguridad.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <form action="/api/reports/establishment" method="get" target="_blank" className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Establecimiento
+                <NativeSelect name="id" required defaultValue={establishments[0]?.id} className="h-9 w-auto max-w-64">
+                  {establishments.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <Button type="submit" size="sm" className="h-9" disabled={!establishments.length}>
+                <FileText /> Generar PDF
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
       </div>
 
-      {!hasData ? (
-        <Card className="mb-4">
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No hay movimientos registrados en este período. Elegí otro período o cargá ventas y movimientos financieros.
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <section className="grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <div>
-              <CardTitle>Resumen del período</CardTitle>
-              <CardDescription>Variación respecto del período anterior equivalente</CardDescription>
+      <h2 className="mb-3 mt-8 text-lg font-semibold">Informes de registros individuales</h2>
+      <Card>
+        <CardContent className="grid gap-3 pt-6 sm:grid-cols-2">
+          {FROM_RECORD.map((r) => (
+            <div key={r.key}>
+              <p className="font-medium">{r.title}</p>
+              <p className="text-sm text-muted-foreground">{r.where}</p>
             </div>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Indicador</TableHead>
-                  <TableHead className="text-right">Período</TableHead>
-                  <TableHead className="text-right">Anterior</TableHead>
-                  <TableHead className="text-right">Variación</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.label}>
-                    <TableCell className="font-medium">{r.label}</TableCell>
-                    <TableCell className="text-right tabular">{r.fmt(r.cur)}</TableCell>
-                    <TableCell className="text-right tabular text-muted-foreground">{r.fmt(r.prev)}</TableCell>
-                    <TableCell className="text-right">
-                      <DeltaBadge value={pctChange(r.cur, r.prev)} inverse={r.inverse} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Margen neto: {cur.netMargin === null ? "—" : formatPercent(cur.netMargin)} · Margen bruto de ventas:{" "}
-              {cur.grossMargin === null ? "—" : formatPercent(cur.grossMargin)} · Ticket promedio: {cur.avgTicket === null ? "—" : money(cur.avgTicket)}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Clientes por segmento</CardTitle>
-              <CardDescription>Estado actual de la cartera</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <BarList
-              format={formatNumber}
-              emptyText="Todavía no hay clientes."
-              items={(Object.keys(SEGMENT_LABELS) as CustomerSegment[])
-                .filter((s) => segments[s])
-                .map((s) => ({ key: s, label: SEGMENT_LABELS[s], value: segments[s] ?? 0 }))}
-            />
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Ingresos por categoría</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <BarList format={money} items={income.slice(0, 8).map((c) => ({ key: c.categoryId ?? "none", label: c.name, value: c.total, hint: formatPercent(c.share) }))} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Gastos por categoría</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <BarList format={money} items={expenses.slice(0, 8).map((c) => ({ key: c.categoryId ?? "none", label: c.name, value: c.total, hint: formatPercent(c.share) }))} />
-          </CardContent>
-        </Card>
-        <Card className="lg:col-span-2 xl:col-span-1">
-          <CardHeader>
-            <CardTitle>Productos más vendidos</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <BarList
-              format={money}
-              items={products.slice(0, 8).map((p) => ({
-                key: p.productId,
-                label: p.name,
-                value: p.revenue,
-                hint: `${formatNumber(p.units)} u. · margen ${p.marginPct === null ? "—" : formatPercent(p.marginPct)}`,
-              }))}
-            />
-          </CardContent>
-        </Card>
-      </section>
-
-      {alerts.length > 0 ? (
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle>Stock bajo o agotado</CardTitle>
-            <Badge variant="warning">{alerts.length}</Badge>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            {alerts.map((a) => (
-              <Badge key={a.productId} variant={a.severity === "out" ? "destructive" : "warning"}>
-                {a.name}: {formatNumber(a.stock)} (mín. {formatNumber(a.minStock)})
-              </Badge>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <section className="mt-8 print:hidden">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Exportar datos (CSV)</h2>
-            <p className="text-sm text-muted-foreground">
-              Compatible con Excel y Google Sheets (separador “;”). Los informes con fecha usan el período seleccionado.
-            </p>
-          </div>
-          {reportQuota ? (
-            <Badge variant="outline">
-              Exportaciones este mes: {formatNumber(reportQuota.used)}
-              {reportQuota.max_value === null ? "" : ` / ${formatNumber(reportQuota.max_value)}`}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {EXPORTS.map((e) => (
-            <Card key={e.kind} className="gap-3">
-              <CardHeader>
-                <div className="flex items-center gap-3">
-                  <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <e.icon className="size-4" />
-                  </span>
-                  <div>
-                    <CardTitle className="text-sm">{e.title}</CardTitle>
-                    <CardDescription className="text-xs">{e.dated ? formatRange(current.from, current.to) : "Estado actual"}</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="flex flex-1 flex-col justify-between gap-3">
-                <p className="text-sm text-muted-foreground">{e.desc}</p>
-                <Button asChild variant="outline" size="sm" className="self-start">
-                  <a href={`/api/reports/${e.kind}${e.dated ? `?${range}` : ""}`} download>
-                    <Download /> Descargar CSV
-                  </a>
-                </Button>
-              </CardContent>
-            </Card>
           ))}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
+
+      {canVerify ? (
+        <>
+          <h2 className="mb-3 mt-8 text-lg font-semibold">Verificar un informe</h2>
+          <Card>
+            <CardContent className="grid gap-3 pt-6">
+              <form method="get" className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Código de verificación
+                  <Input name="verify" defaultValue={verify} placeholder="XXXX-XXXX-XXXX" className="h-9 w-56 font-mono uppercase" />
+                </label>
+                <Button type="submit" variant="outline" size="sm" className="h-9">
+                  <BadgeCheck /> Verificar
+                </Button>
+              </form>
+              {verification ? (
+                verification.found ? (
+                  <p className="text-sm text-emerald-300">
+                    Informe auténtico: emitido el {verification.at} por {verification.by} ({verification.report}).
+                  </p>
+                ) : (
+                  <p className="text-sm text-destructive">No existe un informe emitido con ese código en esta organización.</p>
+                )
+              ) : null}
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
     </>
   );
 }

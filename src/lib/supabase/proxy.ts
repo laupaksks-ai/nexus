@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/pricing", "/api/webhooks", "/setup"];
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/offline", "/sw.js", "/manifest.webmanifest"];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
 function isPublic(pathname: string) {
@@ -19,7 +19,7 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!url || !key) {
-    if (pathname.startsWith("/setup") || pathname.startsWith("/_next")) return NextResponse.next();
+    if (pathname.startsWith("/setup") || pathname.startsWith("/_next") || pathname === "/offline") return NextResponse.next();
     return NextResponse.redirect(new URL("/setup", request.url));
   }
 

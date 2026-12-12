@@ -6,7 +6,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { FormField } from "@/components/shared/form-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { useServerAction } from "@/hooks/use-server-action";
-import { CURRENCIES } from "@/modules/organizations/create-org-form";
+import { ORG_KINDS } from "@/modules/organizations/create-org-form";
 import { updateOrganizationAction } from "@/modules/organizations/actions";
 import type { Organization } from "@/types/domain";
 
@@ -33,17 +33,18 @@ export function OrganizationForm({ org, readOnly }: { org: Organization; readOnl
         <FormField label="Nombre" htmlFor="name" error={fieldErrors.name}>
           <Input id="name" name="name" defaultValue={org.name} required maxLength={80} />
         </FormField>
-        <FormField label="Rubro" htmlFor="industry" error={fieldErrors.industry}>
-          <Input id="industry" name="industry" defaultValue={org.industry ?? ""} maxLength={80} placeholder="Ej.: Indumentaria" />
-        </FormField>
-        <FormField label="Moneda" htmlFor="currency" error={fieldErrors.currency} hint="Se usa para mostrar importes. No convierte valores existentes.">
-          <NativeSelect id="currency" name="currency" defaultValue={org.currency}>
-            {CURRENCIES.map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
+        <FormField label="Tipo de organización" htmlFor="kind" error={fieldErrors.kind}>
+          <NativeSelect id="kind" name="kind" defaultValue={org.kind ?? ""}>
+            <option value="">Sin especificar</option>
+            {(org.kind && !(ORG_KINDS as readonly string[]).includes(org.kind) ? [org.kind, ...ORG_KINDS] : ORG_KINDS).map((k) => (
+              <option key={k} value={k}>
+                {k}
               </option>
             ))}
           </NativeSelect>
+        </FormField>
+        <FormField label="Región / jurisdicción" htmlFor="region" error={fieldErrors.region} hint="Se muestra en los encabezados de los informes.">
+          <Input id="region" name="region" defaultValue={org.region ?? ""} maxLength={120} placeholder="Ej.: Provincia de Buenos Aires" />
         </FormField>
         <FormField label="Zona horaria" htmlFor="timezone" error={fieldErrors.timezone}>
           <NativeSelect id="timezone" name="timezone" defaultValue={org.timezone}>
@@ -56,7 +57,7 @@ export function OrganizationForm({ org, readOnly }: { org: Organization; readOnl
         </FormField>
       </fieldset>
       {readOnly ? (
-        <p className="text-sm text-muted-foreground sm:col-span-2">Solo propietarios y administradores pueden editar estos datos.</p>
+        <p className="text-sm text-muted-foreground sm:col-span-2">Solo administradores pueden editar estos datos.</p>
       ) : (
         <div className="sm:col-span-2">
           <SubmitButton pending={pending}>Guardar cambios</SubmitButton>

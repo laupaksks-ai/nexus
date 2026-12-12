@@ -11,12 +11,12 @@ export async function createDemoOrganizationAction(): Promise<ActionResult<{ org
     const { supabase } = await requireUser();
     const { data, error } = await supabase.rpc("create_demo_organization");
     if (error) {
-      if (error.message.includes("demo_exists")) return { ok: false, error: "Ya tenés una empresa de demostración." };
+      if (error.message.includes("demo_exists")) return { ok: false, error: "Ya tenés una organización de demostración." };
       throw error;
     }
     (await cookies()).set(ACTIVE_ORG_COOKIE, data as string, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
     revalidatePath("/", "layout");
-    return { ok: true, data: { orgId: data as string }, message: "Empresa de demostración creada." };
+    return { ok: true, data: { orgId: data as string }, message: "Organización de demostración creada con datos ficticios." };
   } catch (e) {
     return fail(e);
   }

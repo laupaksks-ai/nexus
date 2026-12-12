@@ -1,16 +1,5 @@
 const LOCALE = "es-AR";
 
-export function formatMoney(value: number, currency = "ARS", opts: { compact?: boolean } = {}): string {
-  if (!Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(LOCALE, {
-    style: "currency",
-    currency,
-    notation: opts.compact ? "compact" : "standard",
-    maximumFractionDigits: opts.compact ? 1 : 2,
-    minimumFractionDigits: opts.compact ? 0 : 2,
-  }).format(value);
-}
-
 export function formatNumber(value: number, maxFractionDigits = 2): string {
   if (!Number.isFinite(value)) return "—";
   return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: maxFractionDigits }).format(value);
@@ -33,9 +22,27 @@ export function formatDate(value: string | Date | null | undefined, style: "shor
   return new Intl.DateTimeFormat(LOCALE, style === "long" ? { dateStyle: "long" } : { day: "2-digit", month: "short", year: "numeric" }).format(date);
 }
 
-export function formatDateTime(value: string | Date | null | undefined): string {
+export function formatDateTime(value: string | Date | null | undefined, timeZone?: string): string {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short", timeZone }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" }).format(d);
+  }
+}
+
+/** Fecha corta de un timestamp en la zona de la organización. */
+export function formatDateIn(value: string | Date | null | undefined, timeZone?: string): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { day: "2-digit", month: "short", year: "numeric", timeZone }).format(d);
+  } catch {
+    return formatDate(d);
+  }
 }
 
 export function formatMonth(ym: string): string {
@@ -52,25 +59,6 @@ export function initials(name: string | null | undefined): string {
     .map((p) => p[0]!.toUpperCase())
     .join("");
 }
-
-export const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: "Efectivo",
-  debit: "Débito",
-  credit: "Crédito",
-  transfer: "Transferencia",
-  mercadopago: "Mercado Pago",
-  other: "Otro",
-};
-
-export const MOVEMENT_LABELS: Record<string, string> = {
-  initial: "Stock inicial",
-  purchase: "Compra",
-  sale: "Venta",
-  sale_void: "Anulación de venta",
-  adjustment_in: "Ajuste (entrada)",
-  adjustment_out: "Ajuste (salida)",
-  return: "Devolución",
-};
 
 /** "1 dic – 31 dic" style compact range (es-AR). */
 export function formatRange(from: string, to: string) {

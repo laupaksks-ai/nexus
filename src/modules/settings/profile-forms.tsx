@@ -8,13 +8,21 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { useServerAction } from "@/hooks/use-server-action";
 import { changePasswordAction, updateProfileAction } from "@/modules/auth/actions";
 
-export function ProfileForm({ fullName, email }: { fullName: string; email: string }) {
+export function ProfileForm({ fullName, email, professionalId }: { fullName: string; email: string; professionalId?: string | null }) {
   const router = useRouter();
   const { run, pending, fieldErrors } = useServerAction(updateProfileAction, { onSuccess: () => router.refresh() });
   return (
     <form action={(fd) => void run(fd)} className="grid gap-4" noValidate>
       <FormField label="Nombre completo" htmlFor="fullName" error={fieldErrors.fullName}>
         <Input id="fullName" name="fullName" defaultValue={fullName} required maxLength={120} autoComplete="name" />
+      </FormField>
+      <FormField
+        label="Matrícula profesional (opcional)"
+        htmlFor="professional_id"
+        error={fieldErrors.professional_id}
+        hint="Solo si sos profesional veterinario/a. Se muestra al validar protocolos o reglas clínicas."
+      >
+        <Input id="professional_id" name="professional_id" defaultValue={professionalId ?? ""} maxLength={60} />
       </FormField>
       <FormField label="Correo electrónico" htmlFor="email" hint="Es tu usuario de acceso. No se puede cambiar desde aquí.">
         <Input id="email" value={email} readOnly disabled />

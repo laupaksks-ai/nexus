@@ -20,7 +20,7 @@ export default async function ProfilePage() {
           </div>
         </CardHeader>
         <CardContent>
-          <ProfileForm fullName={ctx.profile?.full_name ?? ""} email={ctx.user.email} />
+          <ProfileForm fullName={ctx.profile?.full_name ?? ""} email={ctx.user.email} professionalId={ctx.profile?.professional_id} />
         </CardContent>
       </Card>
       <Card>
@@ -37,8 +37,8 @@ export default async function ProfilePage() {
       <Card className="lg:col-span-2">
         <CardHeader>
           <div>
-            <CardTitle>Tus empresas</CardTitle>
-            <CardDescription>Empresas a las que tenés acceso y tu rol en cada una.</CardDescription>
+            <CardTitle>Tus organizaciones</CardTitle>
+            <CardDescription>Organizaciones a las que tenés acceso y tu rol en cada una.</CardDescription>
           </div>
           <form action={signOutAction}>
             <Button variant="outline" size="sm" type="submit">

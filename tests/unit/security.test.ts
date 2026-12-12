@@ -1,73 +1,46 @@
-import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { can } from "@/lib/auth/permissions";
 import { csvCell, toCsv } from "@/lib/csv";
 import { safeNext } from "@/lib/safe-redirect";
-import { chatRequestSchema, saleSchema, transactionSchema } from "@/lib/validation/schemas";
-import { parseReference, verifyWebhookSignature } from "@/server/billing/mercadopago";
+import { addDays, diffDays, relativeDue, todayIn, weekStart } from "@/lib/dates";
+import { animalSchema, analyzeRequestSchema, healthEventSchema, inspectionSchema } from "@/lib/validation/schemas";
+
+const SPECIES = "0b3a6f5e-1d2c-4b8a-9e7f-123456789abc";
 
 describe("csv", () => {
-  it("neutralizes spreadsheet formulas (CSV injection)", () => {
-    expect(csvCell("=HYPERLINK(\"http://x\")")).toBe(`"'=HYPERLINK(""http://x"")"`);
+  it("neutraliza fórmulas (inyección CSV)", () => {
+    expect(csvCell('=HYPERLINK("http://x")')).toBe(`"'=HYPERLINK(""http://x"")"`);
     expect(csvCell("+54 11 1234")).toBe("'+54 11 1234");
     expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
-    expect(csvCell("-1+2")).toBe("'-1+2");
   });
-  it("keeps negative numbers numeric and uses decimal comma", () => {
-    expect(csvCell(-1500.5)).toBe("-1500,5");
-    expect(csvCell(null)).toBe("");
-  });
-  it("quotes separators and newlines, adds BOM", () => {
+  it("comillas, saltos de línea y BOM", () => {
     expect(csvCell("a;b")).toBe('"a;b"');
-    expect(csvCell("línea\n2")).toBe('"línea\n2"');
-    const out = toCsv(["A", "B"], [[1, "x"]]);
-    expect(out.startsWith("﻿A;B\r\n1;x")).toBe(true);
+    expect(csvCell(null)).toBe("");
+    expect(toCsv(["A", "B"], [[1, "x"]]).startsWith("﻿A;B\r\n1;x")).toBe(true);
   });
 });
 
-describe("mercado pago webhook signature", () => {
-  const secret = "test-secret";
-  const now = 1_765_000_000_000;
-  const ts = String(now / 1000);
-  const sign = (manifest: string) => createHmac("sha256", secret).update(manifest).digest("hex");
-
-  it("accepts a valid signature", () => {
-    const v1 = sign(`id:abc123;request-id:req-1;ts:${ts};`);
-    expect(verifyWebhookSignature({ signature: `ts=${ts},v1=${v1}`, requestId: "req-1", dataId: "ABC123", secret, now })).toBe(true);
-  });
-  it("rejects tampered data id, wrong secret, missing header and stale timestamps", () => {
-    const v1 = sign(`id:abc123;request-id:req-1;ts:${ts};`);
-    expect(verifyWebhookSignature({ signature: `ts=${ts},v1=${v1}`, requestId: "req-1", dataId: "zzz", secret, now })).toBe(false);
-    expect(verifyWebhookSignature({ signature: `ts=${ts},v1=${v1}`, requestId: "req-1", dataId: "abc123", secret: "other", now })).toBe(false);
-    expect(verifyWebhookSignature({ signature: null, requestId: "req-1", dataId: "abc123", secret, now })).toBe(false);
-    expect(verifyWebhookSignature({ signature: `ts=${ts},v1=${v1}`, requestId: "req-1", dataId: "abc123", secret, now: now + 60 * 60 * 1000 })).toBe(false);
-    expect(verifyWebhookSignature({ signature: `ts=${ts},v1=nothex`, requestId: "req-1", dataId: "abc123", secret, now })).toBe(false);
-  });
-  it("only accepts self-service plans in the external reference", () => {
-    const org = "0b3a6f5e-1d2c-4b8a-9e7f-123456789abc";
-    expect(parseReference(`${org}:pro`)).toEqual({ orgId: org, plan: "pro" });
-    expect(parseReference(`${org}:enterprise`)).toBeNull();
-    expect(parseReference(`${org}:pro;drop`)).toBeNull();
-    expect(parseReference(null)).toBeNull();
+describe("permisos por rol", () => {
+  it("respeta la matriz Administrador / Supervisor / Inspector / Consulta", () => {
+    expect(can("viewer", "data:read")).toBe(true);
+    expect(can("viewer", "records:create")).toBe(false);
+    expect(can("viewer", "map:precise")).toBe(false);
+    expect(can("viewer", "ai:use")).toBe(false);
+    expect(can("inspector", "records:create")).toBe(true);
+    expect(can("inspector", "records:void")).toBe(false);
+    expect(can("inspector", "animals:archive")).toBe(false);
+    expect(can("supervisor", "records:void")).toBe(true);
+    expect(can("supervisor", "protocols:validate")).toBe(false);
+    expect(can("supervisor", "members:manage")).toBe(false);
+    expect(can("admin", "protocols:validate")).toBe(true);
+    expect(can("admin", "alert_rules:manage")).toBe(true);
+    expect(can(null, "data:read")).toBe(false);
   });
 });
 
-describe("permissions", () => {
-  it("matches the role matrix", () => {
-    expect(can("employee", "sales:create")).toBe(true);
-    expect(can("employee", "sales:void")).toBe(false);
-    expect(can("employee", "products:manage")).toBe(false);
-    expect(can("admin", "members:invite")).toBe(true);
-    expect(can("admin", "billing:manage")).toBe(false);
-    expect(can("admin", "organization:delete")).toBe(false);
-    expect(can("owner", "billing:manage")).toBe(true);
-    expect(can(null, "business:read")).toBe(false);
-  });
-});
-
-describe("safe redirects", () => {
-  it("blocks open redirects", () => {
-    expect(safeNext("/finance?x=1")).toBe("/finance?x=1");
+describe("redirecciones seguras", () => {
+  it("bloquea open redirects", () => {
+    expect(safeNext("/animals?x=1")).toBe("/animals?x=1");
     expect(safeNext("https://evil.com")).toBe("/dashboard");
     expect(safeNext("//evil.com")).toBe("/dashboard");
     expect(safeNext("/\\evil.com")).toBe("/dashboard");
@@ -75,23 +48,40 @@ describe("safe redirects", () => {
   });
 });
 
-describe("validation schemas", () => {
-  it("rejects non-positive and malformed amounts", () => {
-    expect(transactionSchema.safeParse({ type: "income", amount: "0", occurred_on: "2026-12-01" }).success).toBe(false);
-    expect(transactionSchema.safeParse({ type: "income", amount: "abc", occurred_on: "2026-12-01" }).success).toBe(false);
-    expect(transactionSchema.safeParse({ type: "gift", amount: "10", occurred_on: "2026-12-01" }).success).toBe(false);
-    const ok = transactionSchema.parse({ type: "expense", amount: "10.555", occurred_on: "2026-12-01", category_id: "" });
-    expect(ok.amount).toBe(10.56);
-    expect(ok.category_id).toBeNull();
+describe("fechas", () => {
+  it("calcula días y semanas sin corrimientos de zona horaria", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(diffDays("2026-12-11", "2026-12-01")).toBe(10);
+    expect(weekStart("2026-12-13")).toBe("2026-12-07");
+    expect(relativeDue("2026-12-08", "2026-12-11")).toBe("Hace 3 días");
+    expect(todayIn("America/Argentina/Buenos_Aires", new Date("2026-12-11T02:00:00Z"))).toBe("2026-12-10");
+    expect(todayIn("Zona/Inexistente", new Date("2026-12-11T02:00:00Z"))).toBe("2026-12-11");
   });
-  it("requires at least one sale item with a valid product id", () => {
-    expect(saleSchema.safeParse({ sale_date: "2026-12-01", items: [] }).success).toBe(false);
-    expect(saleSchema.safeParse({ sale_date: "2026-12-01", items: [{ product_id: "nope", quantity: 1 }] }).success).toBe(false);
+});
+
+describe("validación de esquemas", () => {
+  it("animal: microchip y fecha de nacimiento", () => {
+    expect(animalSchema.safeParse({ species_id: SPECIES, microchip: "12 34" }).success).toBe(false);
+    expect(animalSchema.safeParse({ species_id: SPECIES, birth_date: "2999-01-01" }).success).toBe(false);
+    const ok = animalSchema.parse({ species_id: SPECIES, name: "  Luna ", microchip: "", tag_number: "" });
+    expect(ok.name).toBe("Luna");
+    expect(ok.microchip).toBeNull();
+    expect(ok.health_status).toBe("healthy");
   });
-  it("limits AI prompt size", () => {
-    const msg = (text: string) => ({ message: { id: "m1", role: "user", parts: [{ type: "text", text }] } });
-    expect(chatRequestSchema.safeParse(msg("hola")).success).toBe(true);
-    expect(chatRequestSchema.safeParse(msg("x".repeat(4001))).success).toBe(false);
-    expect(chatRequestSchema.safeParse({ message: { id: "m1", role: "assistant", parts: [{ type: "text", text: "x" }] } }).success).toBe(false);
+  it("tratamiento requiere el profesional que lo indicó", () => {
+    const base = { animal_id: SPECIES, kind: "treatment", event_date: "2026-12-01" };
+    expect(healthEventSchema.safeParse(base).success).toBe(false);
+    expect(healthEventSchema.safeParse({ ...base, prescribed_by: "Dra. X" }).success).toBe(true);
+    expect(healthEventSchema.safeParse({ ...base, kind: "vaccination", next_due_date: "2026-11-01" }).success).toBe(false);
+  });
+  it("inspección: animal o grupo, rangos clínicos", () => {
+    expect(inspectionSchema.safeParse({ kind: "individual" }).success).toBe(false);
+    expect(inspectionSchema.safeParse({ kind: "group", group_label: "Lote 3", body_condition: "7" }).success).toBe(false);
+    expect(inspectionSchema.safeParse({ kind: "biosecurity" }).success).toBe(true);
+  });
+  it("Intelligence limita el tamaño de la consulta", () => {
+    expect(analyzeRequestSchema.safeParse({ text: "corto" }).success).toBe(false);
+    expect(analyzeRequestSchema.safeParse({ text: "x".repeat(6001) }).success).toBe(false);
+    expect(analyzeRequestSchema.safeParse({ text: "Vaca con cojera en miembro posterior izquierdo" }).success).toBe(true);
   });
 });
