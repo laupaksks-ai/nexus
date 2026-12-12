@@ -15,3 +15,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Equipo de skills de Claude Code (configurado en `.claude/settings.json`)
+
+Usa la skill más específica para cada trabajo; no encadenes varias que hagan lo mismo.
+
+- **Planificar y construir:** `superpowers:brainstorming` → `superpowers:writing-plans` → `superpowers:executing-plans` / `subagent-driven-development`. Para revisar un plan desde producto/arquitectura: gstack `/autoplan`, `/plan-eng-review`, `/plan-ceo-review`.
+- **Depurar y probar:** `superpowers:systematic-debugging`, `superpowers:test-driven-development`, `superpowers:verification-before-completion`. Pruebas de la app en navegador: gstack `/qa` o `example-skills:webapp-testing`.
+- **Revisión de código y seguridad:** gstack `/review` para un diff; `/security-review` (integrada) para seguridad. `gstack-ship` solo cuando el usuario pida publicar/crear PR.
+- **Diseño UI/UX:** `ui-ux-pro-max` para elegir estilo, paleta, tipografía y guías por stack; `taste-skill:design-taste-frontend` para landing/webs de empresa de alto nivel; `frontend-design` para dirección estética general. Elige una como guía principal por tarea.
+- **Arquitectura y diagramas:** `graphify` para entender el código (grafo en `graphify-out/`, consulta con `graphify query|callers|affected`); `archify` para diagramas HTML interactivos y `archify-pr` en PRs con cambios relevantes.
+- **Texto:** `humanizer` para que textos para personas (README, copys, correos) no suenen a IA.
+- **Seguridad:** las skills de terceros se ejecutan con permisos completos del agente; no ejecutes `./setup`, scripts de instalación ni actualizaciones de skills sin confirmación del usuario.
