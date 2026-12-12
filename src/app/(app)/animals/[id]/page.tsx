@@ -53,12 +53,13 @@ export default async function AnimalPage({ params, searchParams }: PageProps<"/a
   if (!uuid.safeParse(id).success) notFound();
   const sp = await searchParams;
   const tab: AnimalTab = ANIMAL_TABS.some((t) => t.key === sp.tab) ? (sp.tab as AnimalTab) : "general";
-  const animal = await getAnimal(ctx, id);
+  // Todo en paralelo: solo la foto depende de la ficha.
+  const [animal, counts, members, alerts] = await Promise.all([getAnimal(ctx, id), getAnimalCounts(ctx, id), getMembers(ctx), getAnimalAlerts(ctx, id)]);
   if (!animal) notFound();
+  const photoMap = await signedUrls(ctx, [animal.photo_path]);
 
   const tz = ctx.org.timezone;
   const today = todayIn(tz);
-  const [counts, members, alerts, photoMap] = await Promise.all([getAnimalCounts(ctx, id), getMembers(ctx), getAnimalAlerts(ctx, id), signedUrls(ctx, [animal.photo_path])]);
   const names = (uid: string | null) => memberName(members, uid);
   const label = animalLabel(animal);
   const archived = Boolean(animal.archived_at);

@@ -20,8 +20,9 @@ import { alertHref } from "@/lib/links";
 import { getOpenAlerts, refreshAlerts } from "@/server/lookups";
 
 export async function AppShell({ ctx, children }: { ctx: OrgContext; children: ReactNode }) {
-  await refreshAlerts(ctx);
-  const alerts = await getOpenAlerts(ctx);
+  // En paralelo: el recálculo de alertas está limitado a una vez por minuto,
+  // así que leerlas sin esperarlo muestra, como mucho, un minuto de atraso.
+  const [, alerts] = await Promise.all([refreshAlerts(ctx), getOpenAlerts(ctx)]);
   const critical = alerts.items.filter((a) => a.severity === "critical").length;
   const options: OrgOption[] = ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: m.role, isDemo: m.org.is_demo }));
   const current = options.find((o) => o.id === ctx.org.id)!;
@@ -43,7 +44,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <ScrollHeader style={{ viewTransitionName: "app-header" }} className="print:hidden sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-[env(safe-area-inset-top)] gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
+        <ScrollHeader style={{ viewTransitionName: "app-header" }} className="print:hidden sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-[env(safe-area-inset-top)] gap-2 border-b border-border/70 bg-background/85 px-3 backdrop-blur-md sm:gap-3 sm:px-6">
           <MobileNav header={switcher} alertCount={alerts.total} />
           <Link href="/dashboard" className="lg:hidden">
             <Logo />

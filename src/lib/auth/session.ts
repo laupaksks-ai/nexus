@@ -18,12 +18,16 @@ export interface OrgContext {
   memberships: { org: Organization; role: Role }[];
 }
 
-/** Current authenticated user (validated against Supabase Auth). */
+/**
+ * Usuario autenticado. getClaims() verifica la firma del JWT (con claves
+ * asimétricas, localmente y sin un viaje extra al servidor de Auth).
+ */
 export const getUser = cache(async () => {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  return { supabase, user: { id: data.user.id, email: data.user.email ?? "" } };
+  const { data, error } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (error || !claims?.sub) return null;
+  return { supabase, user: { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" } };
 });
 
 export async function requireUser() {
