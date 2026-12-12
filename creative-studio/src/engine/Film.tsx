@@ -109,7 +109,8 @@ export const Film: React.FC<FilmProps> = ({ project, format }) => {
             style={style}
             brand={project.brand.name}
             product={project.brand.product}
-            offset={[layout.camOffset[0], wide ? layout.camOffset[1] : layout.camOffset[1] * 0.3]}
+            // Close-up shots sit ~1 unit from the subject: scale the format truck down so it stays in frame.
+            offset={[layout.camOffset[0] * (shot === "macro-lens" ? 0.32 : 1), wide ? layout.camOffset[1] : layout.camOffset[1] * 0.3]}
             fit={wide ? layout.fit : 1}
           />
         ) : null}

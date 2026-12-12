@@ -114,6 +114,7 @@ const StatValue: React.FC<{ value: string; style: StylePreset; size: number; ali
         fontWeight: style.displayWeight,
         fontSize: size,
         lineHeight: 0.95,
+        whiteSpace: "nowrap",
         color: style.palette.text,
         textAlign: align,
         letterSpacing: "-0.02em",
