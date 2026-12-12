@@ -1,0 +1,24 @@
+const {chromium}=require('playwright');const {cookie}=require('./auth.cjs');
+(async()=>{const b=await chromium.launch();
+ const c=await b.newContext({viewport:{width:430,height:932},deviceScaleFactor:3,isMobile:true,hasTouch:true,colorScheme:'dark',reducedMotion:'reduce'});
+ await c.addCookies([cookie]);await c.addInitScript(()=>{try{sessionStorage.setItem('vg-splash','1')}catch{}});
+ const pg=await c.newPage(); pg.on('console',m=>{if(m.type()==='error')console.log('console:',m.text().slice(0,200))});
+ const shot=async(n)=>{await pg.waitForTimeout(1200);await pg.screenshot({path:`/home/user/vg-tools/shots/off_${n}.png`});console.log('shot',n)};
+ await pg.goto('http://localhost:3000/field',{waitUntil:'networkidle'});await pg.waitForTimeout(3000);
+ await shot('0_field');
+ await pg.getByRole('button',{name:/Descargar copia/}).click();await pg.waitForTimeout(4000);await shot('1_downloaded');
+ // ir a un animal mientras hay conexión
+ await pg.getByPlaceholder('Buscar por nombre, código, caravana o chip').fill('Margarita');await pg.waitForTimeout(800);
+ await pg.locator('a[href*="/field?animal="]').first().click();await pg.waitForLoadState('networkidle');await pg.waitForTimeout(2500);await shot('2_animal_online');
+ await c.setOffline(true);await pg.evaluate(()=>window.dispatchEvent(new Event('offline')));await pg.waitForTimeout(1500);await shot('3_offline');
+ await pg.locator('#note').fill('Ternera con leve tos al encierre. Se separa en corral 2 para seguimiento.');
+ await pg.getByText('Marcar como motivo de preocupación').click();await shot('4_typed');
+ await pg.getByRole('button',{name:/Guardar observación/}).click();await pg.waitForTimeout(1500);await shot('5_saved');
+ await pg.evaluate(()=>window.scrollTo(0,0));await shot('5b_top');
+ await pg.getByRole('button',{name:/Modo campo/}).first().click().catch(e=>console.log('back fail',e.message));await pg.waitForTimeout(2500);
+ await pg.evaluate(()=>document.querySelector('#pendientes')?.scrollIntoView({block:'center'}));await shot('6_pending');
+ await pg.evaluate(()=>window.scrollTo(0,0));await shot('6b_pending_top');
+ await c.setOffline(false);await pg.evaluate(()=>window.dispatchEvent(new Event('online')));await pg.waitForTimeout(300);await shot('7_online');
+ await pg.evaluate(()=>document.querySelector('#pendientes')?.scrollIntoView({block:'center'}));await shot('7b_syncing');
+ await pg.waitForTimeout(3000);await shot('8_synced');await pg.evaluate(()=>window.scrollTo(0,0));await shot('8b_top');
+ await b.close();})();

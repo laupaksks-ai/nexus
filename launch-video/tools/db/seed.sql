@@ -1,0 +1,10 @@
+insert into auth.users (id,email,raw_user_meta_data) values ('11111111-1111-4111-8111-111111111111','demo@vetguard.app','{"full_name":"Laura Pérez"}');
+grant authenticated to postgres;
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}',false);
+select public.create_demo_organization();
+select public.refresh_alerts((select id from public.organizations limit 1)) ;
+reset role;
+select name, is_demo from organizations;
+select (select count(*) from animals) animals,(select count(*) from inspections) insp,(select count(*) from tasks) tasks,(select count(*) from alerts) alerts,(select count(*) from incidents) inc,(select count(*) from health_events) he,(select count(*) from establishments) est;
