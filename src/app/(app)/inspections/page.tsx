@@ -144,7 +144,7 @@ export default async function InspectionsPage({ searchParams }: PageProps<"/insp
         />
       ) : (
         <Card className="gap-0 py-0">
-          <ul className="divide-y divide-border">
+          <ul className="stagger divide-y divide-border">
             {rows.map((r) => (
               <li key={r.id}>
                 <Link href={`/inspections/${r.id}`} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-accent/30 sm:px-5", r.voided_at && "opacity-60")}>

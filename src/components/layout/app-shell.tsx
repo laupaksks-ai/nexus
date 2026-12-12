@@ -11,6 +11,7 @@ import { OrgSwitcher, type OrgOption } from "@/components/layout/org-switcher";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { UserMenu } from "@/components/layout/user-menu";
 import { ConnectivityIndicator } from "@/components/pwa/connectivity";
+import { PageTransition } from "@/components/motion/page-transition";
 import { can } from "@/lib/auth/permissions";
 import type { OrgContext } from "@/lib/auth/session";
 import { alertHref } from "@/lib/links";
@@ -40,7 +41,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="print:hidden sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-[env(safe-area-inset-top)] gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
+        <header style={{ viewTransitionName: "app-header" }} className="print:hidden sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-[env(safe-area-inset-top)] gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-xl sm:gap-3 sm:px-6">
           <MobileNav header={switcher} alertCount={alerts.total} />
           <Link href="/dashboard" className="lg:hidden">
             <Logo />
@@ -85,7 +86,9 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
         {ctx.org.is_demo ? (
           <div className="border-b border-warning/20 bg-warning/10 px-4 py-1.5 text-center text-xs text-warning xl:hidden print:hidden">Organización de demostración: todos los datos son ficticios.</div>
         ) : null}
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">
+          <PageTransition>{children}</PageTransition>
+        </main>
       </div>
       <BottomNav />
     </div>

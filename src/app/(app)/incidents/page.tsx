@@ -113,7 +113,7 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
         <EmptyState icon={ShieldAlert} title="Sin casos para mostrar" description={f.status === "active" ? "No hay casos activos." : "Ningún caso coincide con los filtros."} />
       ) : (
         <Card className="gap-0 py-0">
-          <ul className="divide-y divide-border">
+          <ul className="stagger divide-y divide-border">
             {rows.map((r) => (
               <li key={r.id}>
                 <Link href={`/incidents/${r.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-accent/30 sm:px-5">

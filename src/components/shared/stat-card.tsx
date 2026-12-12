@@ -46,7 +46,7 @@ export function StatCard({
   );
   if (!href) return card;
   return (
-    <Link href={href} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Link href={href} className="pressable block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {card}
     </Link>
   );

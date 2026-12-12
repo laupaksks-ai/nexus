@@ -147,7 +147,7 @@ export default async function DashboardPage() {
         </div>
       ) : null}
 
-      <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 animate-fade-up">
+      <section aria-label="Indicadores" className="stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatCard label="Animales activos" value={n(summary.animals_total)} icon={PawPrint} hint={`${summary.by_species.length} especies`} href="/animals" accent />
         <StatCard label="En seguimiento" value={n(summary.follow_up)} icon={HeartPulse} hint="Observación, signos, tratamiento o aislamiento" href="/animals?status=follow_up" tone={summary.follow_up ? "warning" : "default"} />
         <StatCard label="Casos activos" value={n(summary.incidents_active)} icon={ShieldAlert} hint={`${summary.incidents_critical} de severidad alta o crítica`} href="/incidents" tone={summary.incidents_critical ? "danger" : "default"} />
@@ -160,7 +160,7 @@ export default async function DashboardPage() {
         <StatCard label="Sospechas de brote" value={n(summary.outbreaks_suspected)} icon={AlertTriangle} hint="Casos activos marcados" href="/incidents?outbreak=1" tone={summary.outbreaks_suspected ? "danger" : "default"} />
       </section>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div className="stagger mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader>
             <div>
@@ -194,10 +194,10 @@ export default async function DashboardPage() {
             {alerts.items.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No hay alertas pendientes.</p>
             ) : (
-              <ul className="grid gap-2">
+              <ul className="stagger grid gap-2">
                 {alerts.items.map((a) => (
                   <li key={a.id}>
-                    <Link href={alertHref(a)} className="flex items-start gap-3 rounded-lg border border-border/60 p-2.5 text-sm transition-colors hover:border-primary/40 hover:bg-accent/40">
+                    <Link href={alertHref(a)} className="pressable flex items-start gap-3 rounded-lg border border-border/60 p-2.5 text-sm hover:border-primary/40 hover:bg-accent/40">
                       <Badge variant={ALERT_SEVERITY[a.severity].variant} className="mt-0.5 shrink-0">
                         {ALERT_SEVERITY[a.severity].label}
                       </Badge>
@@ -253,7 +253,7 @@ export default async function DashboardPage() {
             {tasks.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Sin tareas pendientes próximas.</p>
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className="stagger divide-y divide-border">
                 {tasks.map((t) => {
                   const overdue = t.due_date < today;
                   return (
@@ -287,7 +287,7 @@ export default async function DashboardPage() {
             {incidents.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No hay casos activos.</p>
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className="stagger divide-y divide-border">
                 {incidents.map((i) => (
                   <li key={i.id}>
                     <Link href={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm hover:text-primary">
