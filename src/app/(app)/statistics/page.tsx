@@ -6,7 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BarList } from "@/components/charts/bar-list";
-import { MonthlyChart, type MonthlyDatum } from "@/components/charts/monthly-chart";
+import { MonthlyChart } from "@/components/charts/lazy";
+import type { MonthlyDatum } from "@/components/charts/monthly-chart";
 import { FilterForm } from "@/components/shared/filter-form";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";

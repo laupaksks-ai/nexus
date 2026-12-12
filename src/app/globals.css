@@ -186,6 +186,18 @@
     text-size-adjust: 100%;
     overscroll-behavior-x: none;
   }
+  /* Toques inmediatos: sin la espera del doble toque para hacer zoom. */
+  a,
+  button,
+  input,
+  label,
+  select,
+  summary,
+  textarea,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
   html {
     color-scheme: dark;
   }

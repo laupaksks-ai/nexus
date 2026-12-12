@@ -37,11 +37,12 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  // IMPORTANT: getUser() validates the JWT with Supabase Auth.
-  let user = null;
+  // getClaims() verifica la firma del JWT (localmente con claves asimétricas,
+  // sin ir al servidor de Auth en cada pedido) y renueva la sesión si vence.
+  let user: string | null = null;
   try {
-    const { data } = await supabase.auth.getUser();
-    user = data.user;
+    const { data } = await supabase.auth.getClaims();
+    user = data?.claims?.sub ?? null;
   } catch {
     user = null;
   }

@@ -34,7 +34,7 @@ export function BottomNav() {
     <nav
       aria-label="Accesos rápidos"
       style={{ viewTransitionName: "app-bottom-nav" }}
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden print:hidden"
     >
       <ul className="relative mx-auto grid max-w-md grid-cols-5">
         {/* Indicador deslizante */}
