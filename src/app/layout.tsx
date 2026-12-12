@@ -3,6 +3,8 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaRegister } from "@/components/pwa/pwa-register";
+import Script from "next/script";
+import { Splash, SPLASH_SCRIPT } from "@/components/motion/splash";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +31,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" className={`dark ${GeistSans.variable} ${GeistMono.variable} h-full`} suppressHydrationWarning>
       <body className="min-h-full font-sans">
+        <Script id="vg-splash" strategy="beforeInteractive">
+          {SPLASH_SCRIPT}
+        </Script>
+        <Splash />
         {children}
         <Toaster />
         <PwaRegister />
