@@ -165,6 +165,8 @@ No hace falta la *service role key*: toda la app funciona con la clave anónima 
 | `NEXT_PUBLIC_APP_URL` | Recomendada | URL pública de la app. Se usa en los QR y en los enlaces de invitación. Si falta, se toma del host de la solicitud. |
 | `ANTHROPIC_API_KEY` | Para la IA | Clave de la API de Claude (en desarrollo local alcanza con `ant auth login`). Sin credenciales, VETGUARD Intelligence y el OCR de caravanas se muestran como "no configurados" y el resto funciona igual. |
 | `ANTHROPIC_MODEL` | No | Modelo a usar. Por defecto `claude-opus-5-5`. |
+| `GEMINI_API_KEY` | No | Alternativa gratuita **solo para pruebas** (Google Gemini). Se usa únicamente si no hay credenciales de Claude. |
+| `GEMINI_MODEL` | No | Modelo de Gemini. Por defecto `gemini-flash-latest`. |
 | `AI_DAILY_LIMIT` | No | Consultas de IA por organización y por día. Por defecto `100`. |
 | `TEST_DATABASE_URL` | Solo tests | Postgres descartable para `npm run test:db`. |
 
@@ -188,6 +190,14 @@ Detalles de la integración (`src/server/intelligence.ts`):
 - **Fallback del lado del servidor activado:** las solicitudes incluyen la beta `server-side-fallback-2026-07-01` con `fallbacks: "default"`, de modo que si el modelo principal rechaza una solicitud por sus clasificadores de seguridad, la API reintenta automáticamente con un modelo alternativo. Si igualmente se rechaza (`stop_reason: "refusal"`), la app lo informa con un mensaje claro.
 - Errores de autenticación, límite de uso o sobrecarga se traducen a mensajes en español; nunca se muestran claves ni detalles internos.
 - Sin conexión la IA **no está disponible** y la interfaz lo dice explícitamente.
+
+### Alternativa gratuita para pruebas (Google Gemini)
+
+Si no hay credenciales de Claude pero sí `GEMINI_API_KEY` (clave gratuita en [Google AI Studio](https://aistudio.google.com/apikey)), Intelligence y el OCR de caravanas usan Gemini por REST, con el mismo mensaje de sistema, el mismo esquema (validado con Zod) y los mismos filtros (sin medicamentos, piso de urgencia por signos de alarma). La pantalla muestra un aviso de "modo de prueba".
+
+- En el plan gratuito Google puede usar el contenido enviado para mejorar sus productos: **no usar con datos reales** de clientes ni de personas.
+- Tiene límites de consultas por minuto y por día; al superarlos, la app lo informa.
+- Si se configura `ANTHROPIC_API_KEY`, Claude pasa a ser el proveedor automáticamente.
 
 ---
 

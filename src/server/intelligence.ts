@@ -13,20 +13,24 @@ import type { OrgContext } from "@/lib/auth/session";
 import type { HealthEventKind, HealthStatus, AnimalSex, Urgency } from "@/types/domain";
 
 /**
- * VETGUARD Intelligence — integración real con la API de Claude (Anthropic).
+ * VETGUARD Intelligence.
  *
- * Credenciales: ANTHROPIC_API_KEY (solo servidor) o el perfil de `ant auth login`. Modelo: ANTHROPIC_MODEL
- * (por defecto claude-opus-5-5). Si el modelo declina una solicitud, la API
- * reintenta del lado del servidor con un modelo alternativo (`fallbacks`).
+ * Proveedor principal: la API de Claude (Anthropic). Credenciales:
+ * ANTHROPIC_API_KEY (solo servidor) o el perfil de `ant auth login`. Modelo:
+ * ANTHROPIC_MODEL (por defecto claude-opus-5-5). Si el modelo declina una
+ * solicitud, la API reintenta del lado del servidor con otro modelo (`fallbacks`).
+ *
+ * Alternativa para pruebas: Google Gemini (GEMINI_API_KEY, modelo GEMINI_MODEL),
+ * que se usa solo si no hay credenciales de Claude. En su plan gratuito Google
+ * puede usar el contenido enviado para mejorar sus productos: usarlo solo con
+ * datos de prueba. Las mismas reglas, el mismo esquema y los mismos filtros
+ * (sin medicamentos, piso de urgencia) se aplican con ambos proveedores.
  */
 export const AI_MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5";
+export const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-flash-latest";
 export const AI_DAILY_LIMIT = Math.max(1, Number(process.env.AI_DAILY_LIMIT) || 100);
 
-/**
- * Hay credenciales si existe una clave o token en el entorno, o un perfil de
- * la CLI (`ant auth login`, en ~/.config/anthropic) que el SDK usa solo.
- */
-export function aiConfigured(): boolean {
+function anthropicConfigured(): boolean {
   if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE) return true;
   try {
     const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
@@ -34,6 +38,20 @@ export function aiConfigured(): boolean {
   } catch {
     return false;
   }
+}
+
+export type AiProvider = "anthropic" | "gemini";
+
+/** Proveedor activo: Claude si hay credenciales; si no, Gemini si hay clave. */
+export function aiProvider(): AiProvider | null {
+  if (anthropicConfigured()) return "anthropic";
+  if (process.env.GEMINI_API_KEY?.trim()) return "gemini";
+  return null;
+}
+
+/** Hay algún proveedor de IA configurado. */
+export function aiConfigured(): boolean {
+  return aiProvider() !== null;
 }
 
 let client: Anthropic | null = null;
@@ -151,38 +169,21 @@ export interface AnalyzeOutput {
 export async function analyzeObservation(ctx: OrgContext, input: AnalyzeInput): Promise<AnalyzeOutput> {
   const context = await animalContext(ctx, input.animal_id);
   const localFlags = detectRedFlags(input.text, [], null);
-  const content: Anthropic.Beta.Messages.BetaContentBlockParam[] = [
-    ...input.images.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.media_type, data: img.data } })),
-    {
-      type: "text",
-      text: `Contexto del animal (datos registrados en la plataforma):\n${context}\n\n${
-        localFlags.length ? `Signos de alarma detectados automáticamente en el texto: ${localFlags.map((f) => f.label).join(", ")}.\n\n` : ""
-      }Observación informada por el usuario${input.images.length ? ` (con ${input.images.length} imagen/es adjunta/s)` : ""}:\n"""\n${input.text}\n"""`,
-    },
-  ];
+  const text = `Contexto del animal (datos registrados en la plataforma):\n${context}\n\n${
+    localFlags.length ? `Signos de alarma detectados automáticamente en el texto: ${localFlags.map((f) => f.label).join(", ")}.\n\n` : ""
+  }Observación informada por el usuario${input.images.length ? ` (con ${input.images.length} imagen/es adjunta/s)` : ""}:\n"""\n${input.text}\n"""`;
 
-  let response;
-  try {
-    response = await getClient().beta.messages.parse({
-      model: AI_MODEL,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: SYSTEM_PROMPT,
-      output_config: { effort: "medium", format: betaZodOutputFormat(analysisSchema) },
-      messages: [{ role: "user", content }],
-    });
-  } catch (e) {
-    friendlyApiError(e);
-  }
-  if (response.stop_reason === "refusal") {
-    throw new AppError("El servicio de IA no pudo procesar esta consulta. Si hay signos graves, contactá directamente a un profesional veterinario.", 422);
-  }
-  if (response.stop_reason === "max_tokens" || !response.parsed_output) {
-    throw new AppError("La respuesta de la IA llegó incompleta. Probá nuevamente.", 502);
-  }
+  const { parsed, model } = await generateStructured({
+    system: SYSTEM_PROMPT,
+    images: input.images,
+    text,
+    schema: analysisSchema,
+    effort: "medium",
+    maxTokens: 16000,
+    refusalMessage: "El servicio de IA no pudo procesar esta consulta. Si hay signos graves, contactá directamente a un profesional veterinario.",
+  });
 
-  const { value, removed } = scrubDeep(response.parsed_output);
+  const { value, removed } = scrubDeep(parsed);
   const floor = urgencyFloor(localFlags);
   const urgency = maxUrgency(value.urgency, floor);
   const result: AnalysisResult = {
@@ -192,7 +193,7 @@ export async function analyzeObservation(ctx: OrgContext, input: AnalyzeInput): 
       urgency !== value.urgency ? `${value.urgency_reason} Se elevó la prioridad porque se describen signos de alarma (${localFlags.map((f) => f.label.toLowerCase()).join(", ")}).` : value.urgency_reason,
     suggested_title: value.suggested_title.slice(0, 120),
   };
-  return { result, urgency, red_flags: localFlags, model: response.model, pharma_removed: removed };
+  return { result, urgency, red_flags: localFlags, model, pharma_removed: removed };
 }
 
 // --- Lectura de caravanas / microchips en una foto --------------------------
@@ -208,21 +209,155 @@ export const tagScanSchema = z.object({
 });
 
 export async function scanTagImage(image: AnalyzeInput["images"][number]) {
+  const { parsed } = await generateStructured({
+    system:
+      "Leés identificaciones de animales en fotos: caravanas de ganado (números y letras impresos), chapas, collares, pantallas de lectores de microchip. Devolvés solo lo que se lee con claridad, sin inventar dígitos. Si no hay identificación legible, devolvé candidates vacío.",
+    images: [image],
+    text: "Leé las identificaciones visibles.",
+    schema: tagScanSchema,
+    effort: "low",
+    maxTokens: 4000,
+    refusalMessage: "No se pudo leer la imagen.",
+  });
+  return parsed;
+}
+
+// --- Llamada al proveedor ----------------------------------------------------
+interface StructuredRequest<T extends z.ZodType> {
+  system: string;
+  images: AnalyzeInput["images"];
+  text: string;
+  schema: T;
+  effort: "low" | "medium";
+  maxTokens: number;
+  refusalMessage: string;
+}
+
+async function generateStructured<T extends z.ZodType>(req: StructuredRequest<T>): Promise<{ parsed: z.infer<T>; model: string }> {
+  const provider = aiProvider();
+  if (provider === "gemini") return generateWithGemini(req);
+  return generateWithClaude(req);
+}
+
+async function generateWithClaude<T extends z.ZodType>(req: StructuredRequest<T>): Promise<{ parsed: z.infer<T>; model: string }> {
+  const content: Anthropic.Beta.Messages.BetaContentBlockParam[] = [
+    ...req.images.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.media_type, data: img.data } })),
+    { type: "text", text: req.text },
+  ];
   let response;
   try {
     response = await getClient().beta.messages.parse({
       model: AI_MODEL,
-      max_tokens: 4000,
+      max_tokens: req.maxTokens,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      system:
-        "Leés identificaciones de animales en fotos: caravanas de ganado (números y letras impresos), chapas, collares, pantallas de lectores de microchip. Devolvés solo lo que se lee con claridad, sin inventar dígitos. Si no hay identificación legible, devolvé candidates vacío.",
-      output_config: { effort: "low", format: betaZodOutputFormat(tagScanSchema) },
-      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: image.media_type, data: image.data } }, { type: "text", text: "Leé las identificaciones visibles." }] }],
+      system: req.system,
+      output_config: { effort: req.effort, format: betaZodOutputFormat(req.schema) },
+      messages: [{ role: "user", content }],
     });
   } catch (e) {
     friendlyApiError(e);
   }
-  if (response.stop_reason === "refusal" || !response.parsed_output) throw new AppError("No se pudo leer la imagen.", 422);
-  return response.parsed_output;
+  if (response.stop_reason === "refusal") throw new AppError(req.refusalMessage, 422);
+  if (response.stop_reason === "max_tokens" || !response.parsed_output) {
+    throw new AppError("La respuesta de la IA llegó incompleta. Probá nuevamente.", 502);
+  }
+  return { parsed: response.parsed_output as z.infer<T>, model: response.model };
+}
+
+// --- Google Gemini (REST, sin SDK) -------------------------------------------
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+
+/** JSON Schema para Gemini a partir del esquema Zod (sin la clave $schema). */
+export function geminiSchema(schema: z.ZodType): Record<string, unknown> {
+  const json = z.toJSONSchema(schema) as Record<string, unknown>;
+  delete json.$schema;
+  return json;
+}
+
+export function buildGeminiBody(req: Pick<StructuredRequest<z.ZodType>, "system" | "images" | "text" | "schema" | "maxTokens">, withSchema = true) {
+  return {
+    systemInstruction: { parts: [{ text: req.system }] },
+    contents: [
+      {
+        role: "user",
+        parts: [...req.images.map((img) => ({ inlineData: { mimeType: img.media_type, data: img.data } })), { text: req.text }],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: "application/json",
+      ...(withSchema ? { responseJsonSchema: geminiSchema(req.schema) } : {}),
+      maxOutputTokens: Math.min(req.maxTokens, 8192),
+    },
+  };
+}
+
+interface GeminiResponse {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  modelVersion?: string;
+  error?: { code?: number; message?: string; status?: string };
+}
+
+/** Extrae y valida el JSON de la respuesta de Gemini. */
+export function parseGeminiResponse<T extends z.ZodType>(data: GeminiResponse, schema: T, refusalMessage: string): z.infer<T> {
+  if (data.promptFeedback?.blockReason) throw new AppError(refusalMessage, 422);
+  const cand = data.candidates?.[0];
+  const finish = cand?.finishReason ?? "";
+  if (["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"].includes(finish)) throw new AppError(refusalMessage, 422);
+  if (finish === "MAX_TOKENS") throw new AppError("La respuesta de la IA llegó incompleta. Probá nuevamente.", 502);
+  const raw = (cand?.content?.parts ?? [])
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("")
+    .trim()
+    .replace(/^```(?:json)?\s*|\s*```$/g, "");
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    throw new AppError("La respuesta de la IA llegó incompleta. Probá nuevamente.", 502);
+  }
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) {
+    console.error("[vetguard] gemini schema", parsed.error.issues.slice(0, 3));
+    throw new AppError("La respuesta de la IA no tuvo el formato esperado. Probá nuevamente.", 502);
+  }
+  return parsed.data;
+}
+
+async function generateWithGemini<T extends z.ZodType>(req: StructuredRequest<T>): Promise<{ parsed: z.infer<T>; model: string }> {
+  const key = process.env.GEMINI_API_KEY!.trim();
+  const call = async (withSchema: boolean) => {
+    let res: Response;
+    try {
+      res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(buildGeminiBody(req, withSchema)),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "TimeoutError") throw new AppError("El análisis tardó demasiado. Probá con menos imágenes o una descripción más breve.", 504);
+      throw new AppError("No se pudo conectar con el servicio de IA. Verificá la conexión.", 503);
+    }
+    const data = (await res.json().catch(() => ({}))) as GeminiResponse;
+    return { res, data };
+  };
+
+  let { res, data } = await call(true);
+  // Si el modelo no acepta el esquema JSON, se reintenta pidiendo JSON y se valida acá.
+  if (res.status === 400 && /schema/i.test(data.error?.message ?? "")) ({ res, data } = await call(false));
+
+  if (!res.ok) {
+    const msg = data.error?.message ?? "";
+    console.error("[vetguard] gemini", res.status, msg);
+    if (res.status === 429) throw new AppError("Se alcanzó el límite gratuito de consultas de IA. Probá nuevamente en unos minutos.", 429);
+    if (res.status === 401 || res.status === 403 || /API key/i.test(msg)) {
+      throw new AppError("VETGUARD Intelligence no está configurado correctamente (clave de Gemini inválida). Contactá al administrador.", 503);
+    }
+    if (res.status === 404) throw new AppError("El modelo de IA configurado no está disponible. Revisá GEMINI_MODEL.", 503);
+    throw new AppError("El servicio de IA no pudo procesar la solicitud.", 502);
+  }
+  return { parsed: parseGeminiResponse(data, req.schema, req.refusalMessage), model: data.modelVersion ?? GEMINI_MODEL };
 }

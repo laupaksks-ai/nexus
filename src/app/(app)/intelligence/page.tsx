@@ -10,7 +10,7 @@ import { URGENCY } from "@/lib/labels";
 import { uuid } from "@/lib/validation/schemas";
 import { IntelligenceConsole } from "@/modules/intelligence/intelligence-console";
 import { getAnimalOption } from "@/server/animals";
-import { aiConfigured } from "@/server/intelligence";
+import { aiConfigured, aiProvider } from "@/server/intelligence";
 import type { Urgency } from "@/types/domain";
 
 export const metadata: Metadata = { title: "VETGUARD Intelligence" };
@@ -48,7 +48,14 @@ export default async function IntelligencePage({ searchParams }: PageProps<"/int
       />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         {canUse ? (
-          <IntelligenceConsole configured={aiConfigured()} initialAnimal={initialAnimal} initialText={initialText} canCreateIncident={can(ctx.role, "records:create")} />
+          <div className="grid content-start gap-4">
+            {aiProvider() === "gemini" ? (
+              <p role="note" className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+                Modo de prueba gratuito (Google Gemini). En este plan, Google puede usar lo que se envía para mejorar sus productos: no cargues datos reales de clientes ni de personas.
+              </p>
+            ) : null}
+            <IntelligenceConsole configured={aiConfigured()} initialAnimal={initialAnimal} initialText={initialText} canCreateIncident={can(ctx.role, "records:create")} />
+          </div>
         ) : (
           <Card>
             <CardContent className="pt-6 text-sm text-muted-foreground">Tu rol (Consulta) permite ver los análisis guardados, pero no realizar nuevos.</CardContent>
