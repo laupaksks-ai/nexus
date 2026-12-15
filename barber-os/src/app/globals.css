@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * BARBER OS — tokens de diseño (nomenclatura shadcn/ui).
+ * Negro profundo, grafito, blanco y acentos plateados. Tema oscuro único.
+ */
+:root,
+.dark {
+  --radius: 0.8rem;
+
+  --background: oklch(0.13 0 0);
+  --foreground: oklch(0.97 0 0);
+  --card: oklch(0.17 0 0);
+  --card-foreground: oklch(0.97 0 0);
+  --popover: oklch(0.19 0 0);
+  --popover-foreground: oklch(0.97 0 0);
+  /* Primario: plata clara sobre negro. */
+  --primary: oklch(0.9 0.005 250);
+  --primary-foreground: oklch(0.15 0 0);
+  --secondary: oklch(0.23 0.002 250);
+  --secondary-foreground: oklch(0.94 0 0);
+  --muted: oklch(0.21 0.002 250);
+  --muted-foreground: oklch(0.68 0.006 250);
+  --accent: oklch(0.25 0.004 250);
+  --accent-foreground: oklch(0.97 0 0);
+  --silver: oklch(0.82 0.012 250);
+  --destructive: oklch(0.65 0.19 25);
+  --success: oklch(0.76 0.13 155);
+  --warning: oklch(0.82 0.13 80);
+  --info: oklch(0.74 0.1 240);
+  --border: oklch(0.27 0.003 250);
+  --input: oklch(0.3 0.003 250);
+  --ring: oklch(0.82 0.012 250);
+  --sidebar: oklch(0.11 0 0);
+
+  --chart-1: oklch(0.88 0.008 250);
+  --chart-2: oklch(0.64 0.012 250);
+  --chart-3: oklch(0.76 0.13 155);
+  --chart-4: oklch(0.82 0.13 80);
+  --chart-5: oklch(0.65 0.19 25);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-silver: var(--silver);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-fade-in: fade-in 0.25s cubic-bezier(0.23, 1, 0.32, 1) both;
+  --animate-fade-out: fade-out 0.15s ease-out both;
+  --animate-fade-up: fade-up 0.4s cubic-bezier(0.23, 1, 0.32, 1) both;
+  --animate-pop-in: pop-in 0.18s cubic-bezier(0.23, 1, 0.32, 1) both;
+  --animate-pop-out: pop-out 0.12s ease-out both;
+  --animate-dialog-in: dialog-in 0.24s cubic-bezier(0.23, 1, 0.32, 1) both;
+  --animate-dialog-out: dialog-out 0.15s ease-out both;
+  --animate-sheet-in-left: sheet-in-left 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+  --animate-sheet-out-left: sheet-out-left 0.26s cubic-bezier(0.32, 0.72, 0, 1) both;
+  --animate-sheet-in-right: sheet-in-right 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+  --animate-sheet-out-right: sheet-out-right 0.26s cubic-bezier(0.32, 0.72, 0, 1) both;
+
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fade-out { to { opacity: 0; } }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop-in { from { opacity: 0; transform: scale(0.95); } }
+  @keyframes pop-out { to { opacity: 0; transform: scale(0.96); } }
+  @keyframes dialog-in { from { opacity: 0; transform: scale(0.96) translateY(8px); } }
+  @keyframes dialog-out { to { opacity: 0; transform: scale(0.97); } }
+  @keyframes sheet-in-left { from { transform: translateX(-100%); } }
+  @keyframes sheet-out-left { to { transform: translateX(-100%); } }
+  @keyframes sheet-in-right { from { transform: translateX(100%); } }
+  @keyframes sheet-out-right { to { transform: translateX(100%); } }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  :where(.grid) > * {
+    min-width: 0;
+  }
+  html,
+  body {
+    overflow-x: clip;
+  }
+  html {
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-x: none;
+  }
+  a, button, input, label, select, summary, textarea, [role="button"], [role="tab"] {
+    touch-action: manipulation;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--silver) 30%, transparent);
+  }
+}
+
+@layer utilities {
+  /* Texto con brillo plateado. */
+  .text-silver-gradient {
+    background: linear-gradient(105deg, oklch(0.99 0 0), oklch(0.78 0.012 250) 45%, oklch(0.95 0.004 250) 70%, oklch(0.7 0.01 250));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklch, var(--foreground) 4%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklch, var(--foreground) 4%, transparent) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  /* Borde metálico sutil para tarjetas destacadas. */
+  .ring-silver {
+    box-shadow:
+      inset 0 1px 0 0 color-mix(in oklch, var(--foreground) 9%, transparent),
+      0 0 0 1px color-mix(in oklch, var(--silver) 18%, transparent),
+      0 18px 48px -24px rgb(0 0 0 / 0.9);
+  }
+  .surface {
+    background: linear-gradient(180deg, color-mix(in oklch, var(--card) 100%, transparent), color-mix(in oklch, var(--card) 80%, var(--background)));
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+  .pressable {
+    transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-out);
+  }
+  .pressable:active {
+    transform: scale(0.97);
+  }
+  .stagger > * {
+    animation: fade-up 0.38s var(--ease-out) backwards;
+  }
+  .stagger > :nth-child(2) { animation-delay: 35ms; }
+  .stagger > :nth-child(3) { animation-delay: 70ms; }
+  .stagger > :nth-child(4) { animation-delay: 100ms; }
+  .stagger > :nth-child(5) { animation-delay: 130ms; }
+  .stagger > :nth-child(6) { animation-delay: 155ms; }
+  .stagger > :nth-child(n + 7) { animation-delay: 180ms; }
+  .shimmer {
+    background-image: linear-gradient(100deg, transparent 20%, color-mix(in oklch, var(--foreground) 6%, transparent) 50%, transparent 80%);
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: shimmer 1.3s linear infinite;
+  }
+}
+
+@keyframes shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+  .pressable:active { transform: none; }
+}

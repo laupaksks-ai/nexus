@@ -6,8 +6,8 @@ export function EmptyState({ icon: Icon, title, description, action, className }
   return (
     <div className={cn("flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-14 text-center", className)}>
       <div className="relative">
-        <div className="absolute inset-0 rounded-full bg-primary/25 blur-xl" />
-        <div className="relative flex size-12 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
+        <div className="absolute inset-0 rounded-full bg-silver/15 blur-xl" />
+        <div className="relative flex size-12 items-center justify-center rounded-full border border-silver/25 bg-secondary text-silver">
           <Icon className="size-5" />
         </div>
       </div>
