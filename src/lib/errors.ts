@@ -82,6 +82,16 @@ const DB_MESSAGES: Record<string, string> = {
   repair_photos_path_scope: "El archivo no corresponde a esta orden.",
   warranty_policies_tenant_id_name_key: "Ya existe una política de garantía con ese nombre.",
   customers_not_self_referred: "Un cliente no puede referirse a sí mismo.",
+  template_unknown_variable: "La plantilla usa una variable que no existe. Usá solo las de la lista.",
+  template_key_immutable: "Operación no permitida.",
+  rule_key_immutable: "Operación no permitida.",
+  system_rule: "Las reglas incluidas no se borran: desactivala si no la usás.",
+  message_templates_tenant_id_name_key: "Ya existe una plantilla con ese nombre.",
+  whatsapp_not_connected: "WhatsApp no está conectado. Configuralo en Configuración → WhatsApp.",
+  customer_not_reachable: "El cliente no tiene un celular válido o pidió no recibir mensajes.",
+  job_not_retryable: "Ese envío no se puede reintentar.",
+  job_not_pending: "Ese envío ya no está pendiente.",
+  invalid_days: "La vigencia debe ser de 1 a 180 días.",
 };
 
 interface PgLikeError {

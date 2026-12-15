@@ -48,6 +48,127 @@ export type Database = {
           { foreignKeyName: "audit_logs_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
         ];
       };
+      automation_jobs: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          rule_id: string | null;
+          template_id: string;
+          event: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring" | "manual";
+          repair_order_id: string | null;
+          customer_id: string;
+          warranty_id: string | null;
+          dedupe_key: string;
+          status: "pending" | "processing" | "sent" | "failed" | "skipped" | "canceled";
+          run_at: string;
+          attempts: number;
+          max_attempts: number;
+          locked_until: string | null;
+          last_error: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          rule_id?: string | null;
+          template_id: string;
+          event: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring" | "manual";
+          repair_order_id?: string | null;
+          customer_id: string;
+          warranty_id?: string | null;
+          dedupe_key: string;
+          status?: "pending" | "processing" | "sent" | "failed" | "skipped" | "canceled";
+          run_at?: string;
+          attempts?: number;
+          max_attempts?: number;
+          locked_until?: string | null;
+          last_error?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          rule_id?: string | null;
+          template_id?: string;
+          event?: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring" | "manual";
+          repair_order_id?: string | null;
+          customer_id?: string;
+          warranty_id?: string | null;
+          dedupe_key?: string;
+          status?: "pending" | "processing" | "sent" | "failed" | "skipped" | "canceled";
+          run_at?: string;
+          attempts?: number;
+          max_attempts?: number;
+          locked_until?: string | null;
+          last_error?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "automation_jobs_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_jobs_repair_order_id_fkey"; columns: ["repair_order_id"]; isOneToOne: false; referencedRelation: "repair_orders"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_jobs_rule_id_fkey"; columns: ["rule_id"]; isOneToOne: false; referencedRelation: "automation_rules"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_jobs_template_id_fkey"; columns: ["template_id"]; isOneToOne: false; referencedRelation: "message_templates"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_jobs_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_jobs_warranty_id_fkey"; columns: ["warranty_id"]; isOneToOne: false; referencedRelation: "warranties"; referencedColumns: ["id"] },
+        ];
+      };
+      automation_rules: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          key: string | null;
+          name: string;
+          event: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring";
+          status_filter: "received" | "diagnosing" | "quote_sent" | "awaiting_approval" | "awaiting_parts" | "repairing" | "testing" | "ready" | "delivered" | "canceled" | null;
+          days: number | null;
+          delay_minutes: number;
+          template_id: string;
+          enabled: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          key?: string | null;
+          name: string;
+          event: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring";
+          status_filter?: "received" | "diagnosing" | "quote_sent" | "awaiting_approval" | "awaiting_parts" | "repairing" | "testing" | "ready" | "delivered" | "canceled" | null;
+          days?: number | null;
+          delay_minutes?: number;
+          template_id: string;
+          enabled?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          key?: string | null;
+          name?: string;
+          event?: "repair_status_changed" | "repair_ready_reminder" | "warranty_expiring";
+          status_filter?: "received" | "diagnosing" | "quote_sent" | "awaiting_approval" | "awaiting_parts" | "repairing" | "testing" | "ready" | "delivered" | "canceled" | null;
+          days?: number | null;
+          delay_minutes?: number;
+          template_id?: string;
+          enabled?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "automation_rules_template_id_fkey"; columns: ["template_id"]; isOneToOne: false; referencedRelation: "message_templates"; referencedColumns: ["id"] },
+          { foreignKeyName: "automation_rules_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
+        ];
+      };
       cash_registers: {
         Row: {
           id: string;
@@ -337,6 +458,141 @@ export type Database = {
           { foreignKeyName: "invitations_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
         ];
       };
+      message_logs: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          job_id: string | null;
+          customer_id: string | null;
+          repair_order_id: string | null;
+          channel: string;
+          to_phone: string;
+          body: string;
+          provider_message_id: string;
+          status: "sent" | "delivered" | "read" | "failed";
+          error: string | null;
+          sent_at: string;
+          status_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          job_id?: string | null;
+          customer_id?: string | null;
+          repair_order_id?: string | null;
+          channel?: string;
+          to_phone: string;
+          body: string;
+          provider_message_id: string;
+          status?: "sent" | "delivered" | "read" | "failed";
+          error?: string | null;
+          sent_at?: string;
+          status_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          job_id?: string | null;
+          customer_id?: string | null;
+          repair_order_id?: string | null;
+          channel?: string;
+          to_phone?: string;
+          body?: string;
+          provider_message_id?: string;
+          status?: "sent" | "delivered" | "read" | "failed";
+          error?: string | null;
+          sent_at?: string;
+          status_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "message_logs_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] },
+          { foreignKeyName: "message_logs_job_id_fkey"; columns: ["job_id"]; isOneToOne: false; referencedRelation: "automation_jobs"; referencedColumns: ["id"] },
+          { foreignKeyName: "message_logs_repair_order_id_fkey"; columns: ["repair_order_id"]; isOneToOne: false; referencedRelation: "repair_orders"; referencedColumns: ["id"] },
+          { foreignKeyName: "message_logs_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
+        ];
+      };
+      message_templates: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          key: string | null;
+          name: string;
+          body: string;
+          wa_template_name: string | null;
+          wa_language: string;
+          active: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          key?: string | null;
+          name: string;
+          body: string;
+          wa_template_name?: string | null;
+          wa_language?: string;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          key?: string | null;
+          name?: string;
+          body?: string;
+          wa_template_name?: string | null;
+          wa_language?: string;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "message_templates_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
+        ];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          user_id: string;
+          kind: "repair_assigned" | "low_stock" | "message_failed" | "whatsapp_error";
+          title: string;
+          body: string | null;
+          link: string | null;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          user_id: string;
+          kind: "repair_assigned" | "low_stock" | "message_failed" | "whatsapp_error";
+          title: string;
+          body?: string | null;
+          link?: string | null;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          user_id?: string;
+          kind?: "repair_assigned" | "low_stock" | "message_failed" | "whatsapp_error";
+          title?: string;
+          body?: string | null;
+          link?: string | null;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "notifications_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
+        ];
+      };
       payment_methods: {
         Row: {
           id: string;
@@ -488,6 +744,51 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [
+        ];
+      };
+      portal_tokens: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          repair_order_id: string;
+          token_hash: string;
+          expires_at: string;
+          revoked_at: string | null;
+          revoked_by: string | null;
+          view_count: number;
+          last_viewed_at: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          repair_order_id: string;
+          token_hash: string;
+          expires_at: string;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          repair_order_id?: string;
+          token_hash?: string;
+          expires_at?: string;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "portal_tokens_repair_order_id_fkey"; columns: ["repair_order_id"]; isOneToOne: false; referencedRelation: "repair_orders"; referencedColumns: ["id"] },
+          { foreignKeyName: "portal_tokens_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
         ];
       };
       products: {
@@ -1512,6 +1813,53 @@ export type Database = {
           { foreignKeyName: "warranty_policies_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: false; referencedRelation: "tenants"; referencedColumns: ["id"] },
         ];
       };
+      whatsapp_accounts: {
+        Row: {
+          tenant_id: string;
+          phone_number_id: string;
+          business_account_id: string | null;
+          access_token_ciphertext: string;
+          status: "pending" | "connected" | "error";
+          display_phone: string | null;
+          verified_name: string | null;
+          last_error: string | null;
+          last_checked_at: string | null;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          tenant_id: string;
+          phone_number_id: string;
+          business_account_id?: string | null;
+          access_token_ciphertext: string;
+          status?: "pending" | "connected" | "error";
+          display_phone?: string | null;
+          verified_name?: string | null;
+          last_error?: string | null;
+          last_checked_at?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          tenant_id?: string;
+          phone_number_id?: string;
+          business_account_id?: string | null;
+          access_token_ciphertext?: string;
+          status?: "pending" | "connected" | "error";
+          display_phone?: string | null;
+          verified_name?: string | null;
+          last_error?: string | null;
+          last_checked_at?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "whatsapp_accounts_tenant_id_fkey"; columns: ["tenant_id"]; isOneToOne: true; referencedRelation: "tenants"; referencedColumns: ["id"] },
+        ];
+      };
     };
     Views: {
       financial_transactions: {
@@ -1540,17 +1888,25 @@ export type Database = {
       accept_invitation: { Args: { p_token: string | null }; Returns: string };
       add_repair_part: { Args: { p_order: string | null; p_product: string | null; p_quantity: number | null; p_unit_price?: number | null; p_description?: string | null; p_unit_cost?: number | null }; Returns: string };
       adjust_stock: { Args: { p_product: string | null; p_quantity: number | null; p_note: string | null; p_unit_cost?: number | null }; Returns: string };
+      automation_job_context: { Args: { p_job: string | null }; Returns: Json };
+      cancel_automation_job: { Args: { p_job: string | null }; Returns: undefined };
       cancel_repair_order: { Args: { p_order: string | null; p_reason: string | null; p_restock?: boolean | null }; Returns: undefined };
       cash_register_expected: { Args: { p_register: string | null }; Returns: number };
       cash_register_movements: { Args: { p_register: string | null }; Returns: { id: string | null; kind: string | null; occurred_at: string | null; amount: number | null; description: string | null; repair_order_id: string | null; order_number: string | null; sale_id: string | null; sale_number: string | null; voided_at: string | null }[] };
       change_repair_status: { Args: { p_order: string | null; p_status: string | null; p_note?: string | null; p_allow_debt?: boolean | null }; Returns: undefined };
+      claim_automation_jobs: { Args: { p_limit?: number | null; p_ids?: string[] | null }; Returns: Database["public"]["Tables"]["automation_jobs"]["Row"][] };
       close_cash_register: { Args: { p_register: string | null; p_counted: number | null; p_notes?: string | null }; Returns: undefined };
+      complete_automation_job: { Args: { p_job: string | null; p_outcome: string | null; p_error?: string | null; p_provider_message_id?: string | null; p_to?: string | null; p_body?: string | null }; Returns: string };
       create_invitation: { Args: { p_tenant: string | null; p_email: string | null; p_role: string | null }; Returns: string };
+      create_portal_link: { Args: { p_order: string | null; p_days?: number | null }; Returns: string };
       create_repair_order: { Args: { p_tenant: string | null; p_customer: string | null; p_device_id: string | null; p_device: Json | null; p_order: Json | null }; Returns: string };
       create_sale: { Args: { p_tenant: string | null; p_customer: string | null; p_items: Json | null; p_method: string | null; p_notes?: string | null; p_idempotency_key?: string | null }; Returns: string };
       create_tenant: { Args: { p_name: string | null; p_slug: string | null; p_phone?: string | null; p_city?: string | null; p_province?: string | null }; Returns: string };
       dashboard_summary: { Args: { p_tenant: string | null }; Returns: Json };
       delete_repair_order: { Args: { p_order: string | null; p_reason: string | null }; Returns: undefined };
+      disconnect_whatsapp: { Args: { p_tenant: string | null }; Returns: undefined };
+      enqueue_manual_message: { Args: { p_order: string | null; p_template: string | null }; Returns: string };
+      enqueue_scheduled_automations: { Args: Record<PropertyKey, never>; Returns: number };
       finance_breakdown: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: Json };
       finance_series: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null; p_bucket?: string | null }; Returns: { bucket: string | null; revenue: number | null; materials: number | null; expenses: number | null; profit: number | null; collected: number | null }[] };
       finance_summary: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: Json };
@@ -1558,7 +1914,9 @@ export type Database = {
       get_invitation: { Args: { p_token: string | null }; Returns: { tenant_name: string | null; role_name: string | null; email: string | null; expires_at: string | null; accepted: boolean | null }[] };
       has_permission: { Args: { p_tenant: string | null; p_permission: string | null }; Returns: boolean };
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
+      issue_portal_token: { Args: { p_order: string | null; p_days?: number | null }; Returns: string };
       log_event: { Args: { p_tenant: string | null; p_action: string | null; p_entity: string | null; p_entity_id?: string | null; p_metadata?: Json | null }; Returns: undefined };
+      mark_notifications_read: { Args: { p_tenant: string | null; p_ids?: string[] | null }; Returns: number };
       member_rank: { Args: { p_tenant: string | null; p_user: string | null }; Returns: number };
       my_member_tenants: { Args: Record<PropertyKey, never>; Returns: string[] };
       my_tenants: { Args: { p_permission: string | null }; Returns: string[] };
@@ -1566,22 +1924,32 @@ export type Database = {
       normalize_phone: { Args: { p_phone: string | null }; Returns: string };
       open_cash_register: { Args: { p_tenant: string | null; p_opening_amount: number | null }; Returns: string };
       payments_totals: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: { method_id: string | null; method_name: string | null; kind: string | null; amount: number | null; payments: number | null }[] };
+      portal_order: { Args: { p_token: string | null }; Returns: Json };
+      record_message_status: { Args: { p_provider_message_id: string | null; p_status: string | null; p_error?: string | null; p_at?: string | null }; Returns: boolean };
       register_payment: { Args: { p_order: string | null; p_amount: number | null; p_method: string | null; p_reference?: string | null; p_notes?: string | null; p_idempotency_key?: string | null }; Returns: string };
       register_purchase: { Args: { p_tenant: string | null; p_supplier: string | null; p_items: Json | null; p_purchased_at?: string | null; p_invoice_ref?: string | null; p_notes?: string | null; p_paid_method?: string | null }; Returns: string };
       remove_repair_part: { Args: { p_part: string | null; p_restock?: boolean | null }; Returns: undefined };
       repair_total: { Args: { o: Json | null }; Returns: number };
       repair_transition_allowed: { Args: { p_from: string | null; p_to: string | null }; Returns: boolean };
+      retry_automation_job: { Args: { p_job: string | null }; Returns: undefined };
+      revoke_portal_link: { Args: { p_link: string | null }; Returns: undefined };
+      save_whatsapp_account: { Args: { p_tenant: string | null; p_phone_number_id: string | null; p_business_account_id: string | null; p_ciphertext: string | null }; Returns: undefined };
       search_customers: { Args: { p_tenant: string | null; p_query?: string | null; p_segment?: string | null; p_archived?: boolean | null; p_limit?: number | null; p_offset?: number | null }; Returns: { id: string | null; full_name: string | null; phone: string | null; email: string | null; segment: string | null; contact_preference: string | null; marketing_consent: boolean | null; tags: string[] | null; archived_at: string | null; created_at: string | null; repairs_count: number | null; last_repair_at: string | null; total_count: number | null }[] };
       search_repair_orders: { Args: { p_tenant: string | null; p_query?: string | null; p_status?: string | null; p_technician?: string | null; p_limit?: number | null; p_offset?: number | null }; Returns: { id: string | null; order_number: string | null; status: string | null; received_at: string | null; estimated_delivery_at: string | null; delivered_at: string | null; reported_issue: string | null; quoted_price: number | null; final_price: number | null; amount_paid: number | null; technician_id: string | null; customer_id: string | null; customer_name: string | null; customer_phone: string | null; device_brand: string | null; device_model: string | null; total_count: number | null }[] };
       search_text: { Args: { p: string | null }; Returns: string };
       set_default_warranty_policy: { Args: { p_policy: string | null }; Returns: undefined };
       set_repair_signature: { Args: { p_order: string | null; p_path: string | null }; Returns: undefined };
+      set_whatsapp_status: { Args: { p_tenant: string | null; p_status: string | null; p_display_phone?: string | null; p_verified_name?: string | null; p_error?: string | null }; Returns: undefined };
       shares_tenant_with: { Args: { p_user: string | null }; Returns: boolean };
+      template_variables: { Args: Record<PropertyKey, never>; Returns: string[] };
       tenant_access: { Args: { p_tenant: string | null }; Returns: string };
       void_expense: { Args: { p_expense: string | null; p_reason: string | null }; Returns: undefined };
       void_payment: { Args: { p_payment: string | null; p_reason: string | null }; Returns: undefined };
       void_purchase: { Args: { p_purchase: string | null; p_reason: string | null }; Returns: undefined };
       void_sale: { Args: { p_sale: string | null; p_reason: string | null }; Returns: undefined };
+      whatsapp_connected: { Args: { p_tenant: string | null }; Returns: boolean };
+      whatsapp_credentials: { Args: { p_tenant: string | null }; Returns: { phone_number_id: string | null; access_token_ciphertext: string | null; status: string | null }[] };
+      whatsapp_number: { Args: { p_phone: string | null }; Returns: string };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

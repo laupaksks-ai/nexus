@@ -15,6 +15,7 @@ import { EdgeSwipeBack } from "@/components/motion/edge-swipe-back";
 import { canAny } from "@/lib/auth/permissions";
 import type { TenantContext } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
+import { NotificationsBell } from "@/modules/notifications/bell";
 
 /** Aviso de prueba por vencer o acceso en solo lectura (datos reales de la suscripción). */
 function SubscriptionBanner({ ctx }: { ctx: TenantContext }) {
@@ -49,6 +50,10 @@ export async function AppShell({ ctx, children }: { ctx: TenantContext; children
   const options: TenantOption[] = ctx.memberships.map((m) => ({ id: m.tenant.id, name: m.tenant.name, role: m.role, isDemo: m.tenant.is_demo }));
   const current = options.find((o) => o.id === ctx.tenant.id)!;
   const switcher = <TenantSwitcher current={current} options={options} />;
+  const [{ data: latest }, { count: unread }] = await Promise.all([
+    ctx.supabase.from("notifications").select("id, title, body, link, read_at, created_at").eq("tenant_id", ctx.tenant.id).order("created_at", { ascending: false }).limit(8),
+    ctx.supabase.from("notifications").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).is("read_at", null),
+  ]);
   const allowed = [...NAV_GROUPS.flatMap((g) => g.items), ...BOTTOM_NAV].filter((i) => canAny(ctx.role, i.permission)).map((i) => i.href);
 
   return (
@@ -85,6 +90,7 @@ export async function AppShell({ ctx, children }: { ctx: TenantContext; children
           ) : null}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <span className="hidden max-w-48 truncate text-sm text-muted-foreground md:inline lg:hidden">{ctx.tenant.name}</span>
+            <NotificationsBell items={latest ?? []} unread={unread ?? 0} timeZone={ctx.tenant.timezone} />
             <UserMenu name={ctx.profile?.full_name ?? null} email={ctx.user.email} />
           </div>
         </ScrollHeader>

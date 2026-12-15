@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export function SettingsNav({ items }: { items: { href: string; label: string }[] }) {
+/** Pestañas de una sección. La primera es la raíz: solo se marca en su ruta exacta. */
+export function SectionNav({ items, label }: { items: { href: string; label: string }[]; label: string }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Secciones de configuración" className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-border px-1 scrollbar-thin">
+    <nav aria-label={label} className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-border px-1 scrollbar-thin">
       {items.map((i) => {
-        const active = i.href === "/settings" ? pathname === "/settings" : pathname.startsWith(i.href);
+        const active = i.href === items[0]?.href ? pathname === i.href : pathname.startsWith(i.href);
         return (
           <Link
             key={i.href}

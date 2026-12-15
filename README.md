@@ -2,7 +2,7 @@
 
 SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes, inventario, finanzas, garantías, automatizaciones, WhatsApp, portal del cliente y Nexus AI. Cada negocio (tenant) tiene su propio panel. NEXUS tiene un panel central de Super Admin.
 
-> Estado: **Fases 2 (Operación) y 3 (Finanzas) terminadas en código y tests; falta probarlas contra un proyecto de Supabase real.** La interfaz cubre reparaciones, clientes, inventario, garantías, caja, cobros, gastos, ventas, compras y reportes, además de la cuenta, el equipo, la suscripción y la auditoría. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+> Estado: **Fases 2 (Operación), 3 (Finanzas) y 4 (Automatizaciones) terminadas en código y tests; falta probarlas contra un proyecto de Supabase real y, la 4, contra una cuenta real de WhatsApp Business.** La interfaz cubre reparaciones, clientes, inventario, garantías, caja, cobros, gastos, ventas, compras, reportes, automatizaciones por WhatsApp, portal del cliente y notificaciones, además de la cuenta, el equipo, la suscripción y la auditoría. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 
 ---
 
@@ -43,6 +43,9 @@ SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes
 - **Compras a proveedores:** ingresan stock, actualizan el costo promedio y, si se pagaron, generan el gasto. Se anulan revirtiendo stock, costo y gasto.
 - **Reportes:** facturación, ganancia estimada, cobrado y gastos con comparación contra el período anterior; evolución por día/semana/mes; cobrado por medio; gastos por categoría; rentabilidad por tipo de servicio; productos más usados. Exportación CSV de cobros, gastos, ventas y reparaciones entregadas.
 - **Medios de pago** configurables (se desactivan, no se borran).
+- **Automatizaciones por WhatsApp** (API oficial de Meta, número de cada negocio): reglas por cambio de estado, recordatorio de retiro y garantía por vencer; plantillas editables con variables y vista previa; cola con reintentos; historial con estado de entrega (enviado, entregado, leído). Envío manual de una plantilla desde la orden. Sin cuenta conectada no se envía nada y las pantallas lo dicen. Configuración en [`docs/INTEGRACIONES.md`](docs/INTEGRACIONES.md).
+- **Portal del cliente:** enlace privado por orden (vence y se puede revocar) con estado, avance, saldo, garantía y contacto del negocio; nunca muestra IMEI ni notas internas. Se comparte copiándolo, por WhatsApp desde el celular del local, o automáticamente con `{{enlace}}`.
+- **Notificaciones** en la campana: orden asignada, stock bajo, mensajes no enviados y errores de WhatsApp.
 - Diseño negro/rojo responsive para celular, tablet y escritorio, con navegación inferior en móviles.
 
 **Base de datos (probada con tests sobre Postgres real):**
@@ -113,15 +116,15 @@ Los tipos de `src/types/database.ts` se generan del esquema real: después de ca
 6. (Opcional) Para dar acceso de Super Admin de plataforma, ejecutá en el SQL Editor:
    `insert into public.platform_admins (user_id) select id from auth.users where email = '<tu-correo>';`
 7. Los precios de los planes vienen en 0 ("sin configurar"). Se cargan desde el panel de Super Admin (Fase 6) o editando `subscription_plans`.
-8. (Opcional, **nunca en producción**) Datos de demostración: en un proyecto aparte, registrate con un usuario, editá el correo al principio de `supabase/seed-demo.sql` y ejecutalo. Crea un negocio marcado como demo (`tenants.is_demo`) con clientes, productos, órdenes en distintos estados, una caja abierta, una venta, una compra y gastos, usando las mismas funciones que la app.
+8. (Opcional, **nunca en producción**) Datos de demostración: en un proyecto aparte, registrate con un usuario, editá el correo al principio de `supabase/seed-demo.sql` y ejecutalo. Crea un negocio marcado como demo (`tenants.is_demo`) con clientes, productos, órdenes en distintos estados, una caja abierta, una venta, una compra y gastos, usando las mismas funciones que la app. También tiene las plantillas y reglas de mensajes por defecto, pero sin WhatsApp conectado.
 
 ## Variables de entorno
 
-Están documentadas en [`.env.example`](.env.example). Hoy solo son obligatorias `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `NEXT_PUBLIC_APP_URL`. Las claves de Anthropic, WhatsApp y Mercado Pago son solo del servidor y se usan en fases posteriores. Ninguna integración aparece como conectada si falta su clave.
+Están documentadas en [`.env.example`](.env.example). Solo son obligatorias `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `NEXT_PUBLIC_APP_URL`. Para enviar mensajes hacen falta además `SUPABASE_SERVICE_ROLE_KEY`, `NEXUS_ENCRYPTION_KEY` y `CRON_SECRET`, y para los estados de entrega `WHATSAPP_APP_SECRET` y `WHATSAPP_VERIFY_TOKEN` (todas solo del servidor; ver [`docs/INTEGRACIONES.md`](docs/INTEGRACIONES.md)). Las claves de Anthropic y Mercado Pago se usan en fases posteriores. Ninguna integración aparece como conectada si falta su clave.
 
 ## Tests
 
-- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV, mensajes de error, fechas en la zona del negocio, IMEI, transiciones de estado, el comprobante PDF, períodos de reportes, variaciones, líneas de venta/compra y exportaciones.
+- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV, mensajes de error, fechas en la zona del negocio, IMEI, transiciones de estado, el comprobante PDF, períodos de reportes, variaciones, líneas de venta/compra, exportaciones, plantillas de mensajes, cifrado del token de WhatsApp, firma de webhooks, armado y errores de la API de WhatsApp, y el worker de la cola con un proveedor simulado en el test (éxito, reintento, token vencido, cliente no contactable).
 - `tests/db`: aplica todas las migraciones en una base descartable y prueba lo siguiente:
   - Acceso entre negocios (lectura, escritura y funciones con IDs de otro negocio), acceso anónimo, permisos por rol y escalada de roles.
   - Columnas protegidas.
@@ -130,6 +133,7 @@ Están documentadas en [`.env.example`](.env.example). Hoy solo son obligatorias
   - Paridad entre el SQL y TypeScript (permisos, teléfonos y transiciones de estado).
   - Fase 2: búsquedas de clientes y órdenes sin fugas entre negocios, filtro de atrasadas, rutas de firma y fotos limitadas a su orden, panel sin dinero para quien no tiene finanzas, política de garantía por defecto, stock bajo derivado y carga de los datos de demostración.
   - Fase 3: anulación de gastos y compras (con caja cerrada, con stock ya usado, por rol), movimientos de caja visibles para recepción y no para otros, reportes que cuadran con el resumen y totales de cobros según quién puede ver pagos.
+  - Fase 4: plantillas y reglas por defecto; encolado por cambio de estado sin WhatsApp conectado, con cliente que no quiere mensajes o sin celular; toma de la cola sin duplicar entre workers; reintentos con espera creciente y aviso al agotarlos; estados de entrega que no retroceden; envío manual por rol; variables de plantilla válidas; token de WhatsApp ilegible para usuarios; reglas programadas que encolan una sola vez; desconexión; portal sin datos internos, con enlaces vencidos o revocados que no abren; notificaciones solo para su destinatario.
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
@@ -137,14 +141,14 @@ TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run t
 
 ## Despliegue
 
-En Vercel: importá el repositorio y cargá las variables de `.env.example` en *Settings → Environment Variables*. `NEXT_PUBLIC_APP_URL` debe ser el dominio final. Después agregá ese dominio a las Redirect URLs de Supabase.
+En Vercel: importá el repositorio y cargá las variables de `.env.example` en *Settings → Environment Variables*. `NEXT_PUBLIC_APP_URL` debe ser el dominio final. Después agregá ese dominio a las Redirect URLs de Supabase. `vercel.json` programa el worker de mensajes (`/api/cron/automations`) cada 15 minutos.
 
 ## Pendiente por fase
 
 | Fase | Pendiente |
 | --- | --- |
-| 2 y 3 | Probar las pantallas contra un proyecto de Supabase real (Storage incluido). |
-| 4 — Automatizaciones | Cola con reintentos, WhatsApp Cloud API y portal del cliente con enlaces que vencen. |
+| 2, 3 y 4 | Probar las pantallas contra un proyecto de Supabase real (Storage incluido) y los envíos contra una cuenta real de WhatsApp Business. |
+| 4 — Pendientes menores | Aprobar el presupuesto desde el portal; bandeja de mensajes entrantes; correo electrónico como segundo canal. |
 | 5 — IA | Nexus AI con herramientas de solo lectura por negocio. |
 | 6 — SaaS | Panel Super Admin y Mercado Pago (suscripciones y webhooks firmados). |
 | 7 — Lanzamiento | E2E, auditoría de seguridad y rendimiento. |

@@ -10,6 +10,7 @@ import { formObject } from "@/lib/form";
 import { reasonSchema, uuid } from "@/lib/validation/schemas";
 import { cancelSchema, MAX_PHOTO_BYTES, newRepairSchema, partSchema, paymentSchema, PHOTO_KINDS, PHOTO_TYPES, repairUpdateSchema, statusChangeSchema } from "./schema";
 import { isRepairStatus } from "./status";
+import { dispatchOrderMessages } from "@/server/automations/dispatch";
 
 const BUCKET = "nexus";
 
@@ -50,6 +51,7 @@ export async function createRepairOrderAction(formData: FormData): Promise<Actio
     revalidatePath("/repairs");
     revalidatePath("/dashboard");
     revalidatePath(`/customers/${customer_id}`);
+    dispatchOrderMessages(data);
     return { ok: true, data: { id: data }, message: "Orden creada." };
   } catch (e) {
     return fail(e);
@@ -115,6 +117,7 @@ export async function changeRepairStatusAction(id: string, formData: FormData): 
     if (error) throw error;
     revalidateOrder(orderId);
     revalidatePath("/warranties");
+    dispatchOrderMessages(orderId);
     return { ok: true, data: undefined, message: input.status === "delivered" ? "Equipo entregado." : "Estado actualizado." };
   } catch (e) {
     return fail(e);

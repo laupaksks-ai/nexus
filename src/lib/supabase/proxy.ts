@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/manifest.webmanifest"];
+// /portal: enlace secreto del cliente. /api/cron y /api/webhooks validan su propio secreto o firma.
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/manifest.webmanifest", "/portal", "/api/cron", "/api/webhooks"];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
 function isPublic(pathname: string) {

@@ -13,7 +13,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { REPAIR_STATUSES, transitionAllowed } from "@/modules/repairs/status";
-import { normalizePhone } from "@/lib/phone";
+import { normalizePhone, toWhatsAppNumber } from "@/lib/phone";
+import { TEMPLATE_VARIABLES } from "@/modules/automations/template";
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL;
 const DB_NAME = "nexus_db_test";
@@ -23,7 +24,7 @@ const d = ADMIN_URL ? describe : describe.skip;
 let db: Client;
 
 /** Ejecuta fn como el usuario dado (rol authenticated + JWT simulado) dentro de una transacción. */
-async function as<T>(userId: string | null, fn: (c: Client) => Promise<T>, role: "authenticated" | "anon" = "authenticated"): Promise<T> {
+async function as<T>(userId: string | null, fn: (c: Client) => Promise<T>, role: "authenticated" | "anon" | "service_role" = "authenticated"): Promise<T> {
   await db.query("begin");
   try {
     await db.query(`set local role ${role}`);
@@ -824,6 +825,237 @@ d("NEXUS REPAIR — base de datos", () => {
       expect(techRows).toHaveLength(0);
       const outsiderRows = (await as(outsider, async (c) => c.query(`select * from public.payments_totals($1, ${from}, ${to})`, [t3]))).rows;
       expect(outsiderRows).toHaveLength(0);
+    });
+  });
+  describe("fase 4: automatizaciones, portal y notificaciones", () => {
+    let t4: string;
+    let o4: string; // dueño
+    let r4: string; // recepcionista
+    let k4: string; // técnico
+    let a4: string; // contador
+    let cust4: string;
+
+    const svc = <T>(fn: (c: Client) => Promise<T>) => as(null, fn, "service_role");
+    const jobsFor = async (order: string) =>
+      (await db.query("select id, status, event, rule_id, attempts, run_at, last_error from public.automation_jobs where repair_order_id = $1 order by created_at", [order])).rows;
+    const connect = (tenant: string) =>
+      db.query(
+        "insert into public.whatsapp_accounts (tenant_id, phone_number_id, access_token_ciphertext, status) values ($1, '1234567890', 'v1.cifrado-de-prueba-xxxxxxxx', 'connected') on conflict (tenant_id) do update set status = 'connected'",
+        [tenant],
+      );
+
+    beforeAll(async () => {
+      o4 = await createUser("f4-owner@d.test");
+      r4 = await createUser("f4-recep@d.test");
+      k4 = await createUser("f4-tecnico@d.test");
+      a4 = await createUser("f4-contador@d.test");
+      t4 = (await one<{ id: string }>(o4, "select public.create_tenant('Servicio F4', 'servicio-f4') id")).id;
+      await addMember(t4, r4, "receptionist");
+      await addMember(t4, k4, "technician");
+      await addMember(t4, a4, "accountant");
+      cust4 = await newCustomer(r4, t4, "Lucía Gómez", "0351 15 555-7777");
+    });
+
+    it("el alta del negocio crea plantillas y reglas por defecto", async () => {
+      const t = (await as(o4, async (c) => c.query("select key from public.message_templates where tenant_id = $1", [t4]))).rows;
+      expect(t).toHaveLength(6);
+      const r = (await as(o4, async (c) => c.query("select key, enabled from public.automation_rules where tenant_id = $1 order by key", [t4]))).rows;
+      expect(r).toHaveLength(6);
+      expect(r.filter((x) => x.enabled).map((x) => x.key).sort()).toEqual(["on_ready", "on_received"]);
+      // El número para WhatsApp coincide con TypeScript
+      expect((await db.query("select public.whatsapp_number('0351 15 555-7777') n")).rows[0].n).toBe(toWhatsAppNumber("0351 15 555-7777"));
+      // Las variables de plantilla coinciden con TypeScript
+      expect((await db.query("select public.template_variables() v")).rows[0].v).toEqual(Object.keys(TEMPLATE_VARIABLES));
+    });
+
+    it("sin WhatsApp conectado no se encola nada", async () => {
+      const order = await newOrder(r4, t4, cust4);
+      expect(await jobsFor(order)).toHaveLength(0);
+    });
+
+    it("los cambios de estado encolan una vez por regla y respetan al cliente que no quiere mensajes", async () => {
+      await connect(t4);
+      const order = await newOrder(r4, t4, cust4);
+      await setPrices(o4, order, 20000, 20000);
+      await moveTo(k4, order, "diagnosing", "repairing", "ready");
+      const jobs = await jobsFor(order);
+      expect(jobs.map((j) => j.status)).toEqual(["pending", "pending"]); // recibida + lista
+      // Cliente sin contacto
+      const quiet = await newCustomer(r4, t4, "No Molestar", "351 555-0001");
+      await as(r4, async (c) => c.query("update public.customers set contact_preference = 'none' where id = $1", [quiet]));
+      const order2 = await newOrder(r4, t4, quiet);
+      expect(await jobsFor(order2)).toHaveLength(0);
+      // Sin teléfono válido tampoco
+      const nophone = await newCustomer(r4, t4, "Sin Teléfono");
+      expect(await jobsFor(await newOrder(r4, t4, nophone))).toHaveLength(0);
+    });
+
+    it("la cola: toma sin duplicar, reintenta con espera creciente y avisa al agotar intentos", async () => {
+      await db.query("update public.automation_jobs set status = 'canceled' where tenant_id = $1 and status = 'pending'", [t4]);
+      const order = await newOrder(r4, t4, cust4);
+      const [job] = await jobsFor(order);
+      // Usuarios no pueden operar la cola
+      await expect(as(o4, async (c) => c.query("select * from public.claim_automation_jobs(10)"))).rejects.toThrow(/permission denied/);
+      const first = (await svc(async (c) => c.query("select id, attempts from public.claim_automation_jobs(10)"))).rows;
+      expect(first.map((j) => j.id)).toContain(job.id);
+      expect(first.find((j) => j.id === job.id)!.attempts).toBe(1);
+      // Un segundo worker no la vuelve a tomar mientras está bloqueada
+      const second = (await svc(async (c) => c.query("select id from public.claim_automation_jobs(10)"))).rows;
+      expect(second.map((j) => j.id)).not.toContain(job.id);
+      const ctx = (await svc(async (c) => c.query("select public.automation_job_context($1) x", [job.id]))).rows[0].x;
+      expect(ctx.to).toBe("5493515557777");
+      expect(ctx.order.device).toBe("Samsung A52");
+      expect(JSON.stringify(ctx)).not.toContain("35123456789012");
+
+      expect((await svc(async (c) => c.query("select public.complete_automation_job($1, 'retry', 'timeout') s", [job.id]))).rows[0].s).toBe("pending");
+      let row = (await jobsFor(order))[0];
+      const wait = (new Date(row.run_at).getTime() - Date.now()) / 60000;
+      expect(wait).toBeGreaterThan(0.5);
+      expect(wait).toBeLessThan(1.5);
+      // Agota los 5 intentos
+      for (let i = 2; i <= 5; i++) {
+        await db.query("update public.automation_jobs set run_at = now() - interval '1 second' where id = $1", [job.id]);
+        await svc(async (c) => c.query("select * from public.claim_automation_jobs(10, $1)", [[job.id]]));
+        await svc(async (c) => c.query("select public.complete_automation_job($1, 'retry', 'error 500')", [job.id]));
+      }
+      row = (await jobsFor(order))[0];
+      expect([row.status, row.attempts]).toEqual(["failed", 5]);
+      const notes = (await as(o4, async (c) => c.query("select kind from public.notifications where tenant_id = $1 and kind = 'message_failed'", [t4]))).rows;
+      expect(notes.length).toBeGreaterThan(0);
+      // El recepcionista no gestiona automatizaciones: no recibe ese aviso
+      expect((await as(r4, async (c) => c.query("select 1 from public.notifications where kind = 'message_failed'"))).rows).toHaveLength(0);
+      // Reintento manual
+      await as(r4, async (c) => c.query("select public.retry_automation_job($1)", [job.id]));
+      expect((await jobsFor(order))[0].status).toBe("pending");
+      await expect(as(a4, async (c) => c.query("select public.retry_automation_job($1)", [job.id]))).rejects.toThrow(/forbidden/);
+      await as(r4, async (c) => c.query("select public.cancel_automation_job($1)", [job.id]));
+      expect((await jobsFor(order))[0].status).toBe("canceled");
+    });
+
+    it("registra el envío y avanza el estado de entrega sin retroceder", async () => {
+      const order = await newOrder(r4, t4, cust4);
+      const [job] = await jobsFor(order);
+      await svc(async (c) => c.query("select * from public.claim_automation_jobs(10, $1)", [[job.id]]));
+      await svc(async (c) => c.query("select public.complete_automation_job($1, 'sent', null, 'wamid.TEST1', '5493515557777', 'Hola Lucía')", [job.id]));
+      const status = async () => (await as(k4, async (c) => c.query("select status from public.message_logs where provider_message_id = 'wamid.TEST1'"))).rows[0]?.status;
+      expect(await status()).toBe("sent");
+      await svc(async (c) => c.query("select public.record_message_status('wamid.TEST1', 'read')"));
+      await svc(async (c) => c.query("select public.record_message_status('wamid.TEST1', 'delivered')"));
+      expect(await status()).toBe("read");
+      // Una vez cerrado no se puede volver a completar
+      await expect(svc(async (c) => c.query("select public.complete_automation_job($1, 'sent', null, 'wamid.X', '1', 'x')", [job.id]))).rejects.toThrow(/job_not_processing/);
+      // Quién ve los mensajes
+      expect((await as(a4, async (c) => c.query("select 1 from public.message_logs"))).rows).toHaveLength(0);
+      expect((await as(outsider, async (c) => c.query("select 1 from public.message_logs where tenant_id = $1", [t4]))).rows).toHaveLength(0);
+    });
+
+    it("envío manual: valida permiso, plantilla y contacto", async () => {
+      const order = await newOrder(r4, t4, cust4);
+      const tpl = (await one<{ id: string }>(o4, "select id from public.message_templates where tenant_id = $1 and key = 'ready'", [t4])).id;
+      const id = (await one<{ id: string }>(k4, "select public.enqueue_manual_message($1, $2) id", [order, tpl])).id;
+      expect((await db.query("select event, created_by from public.automation_jobs where id = $1", [id])).rows[0]).toEqual({ event: "manual", created_by: k4 });
+      await expect(as(a4, async (c) => c.query("select public.enqueue_manual_message($1, $2)", [order, tpl]))).rejects.toThrow(/forbidden/);
+      const tplB = (await db.query("select id from public.message_templates where tenant_id = $1 limit 1", [tenantB])).rows[0].id;
+      await expect(as(k4, async (c) => c.query("select public.enqueue_manual_message($1, $2)", [order, tplB]))).rejects.toThrow(/invalid_reference/);
+    });
+
+    it("plantillas y reglas: variables válidas, claves del sistema protegidas y permisos", async () => {
+      await expect(
+        as(o4, async (c) => c.query("insert into public.message_templates (tenant_id, name, body) values ($1, 'Mala', 'Hola {{nombre}}')", [t4])),
+      ).rejects.toThrow(/template_unknown_variable/);
+      const custom = (await one<{ id: string }>(o4, "insert into public.message_templates (tenant_id, name, body) values ($1, 'Promo', 'Hola {{cliente}}, gracias!') returning id", [t4])).id;
+      await expect(
+        as(o4, async (c) => c.query("insert into public.message_templates (tenant_id, key, name, body) values ($1, 'x_key', 'Otra', 'Hola')", [t4])),
+      ).rejects.toThrow(/permission denied/);
+      await expect(as(r4, async (c) => c.query("update public.automation_rules set enabled = true where tenant_id = $1", [t4]))).resolves.toBeDefined();
+      expect((await as(r4, async (c) => c.query("select 1 from public.automation_rules where tenant_id = $1", [t4]))).rows).toHaveLength(0);
+      const rule = (await one<{ id: string }>(o4, "insert into public.automation_rules (tenant_id, name, event, status_filter, template_id, enabled) values ($1, 'En reparación', 'repair_status_changed', 'repairing', $2, true) returning id", [t4, custom])).id;
+      await expect(
+        as(o4, async (c) => c.query("insert into public.automation_rules (tenant_id, name, event, days, template_id) values ($1, 'Sin días', 'repair_status_changed', 3, $2)", [t4, custom])),
+      ).rejects.toThrow(/check constraint/);
+      const sysRule = (await one<{ id: string }>(o4, "select id from public.automation_rules where tenant_id = $1 and key = 'on_ready'", [t4])).id;
+      await expect(as(o4, async (c) => c.query("delete from public.automation_rules where id = $1", [sysRule]))).rejects.toThrow(/system_rule/);
+      await as(o4, async (c) => c.query("delete from public.automation_rules where id = $1", [rule]));
+      // El token de WhatsApp no se puede leer, ni siquiera el dueño
+      await expect(as(o4, async (c) => c.query("select access_token_ciphertext from public.whatsapp_accounts"))).rejects.toThrow(/permission denied/);
+      expect((await one<{ status: string }>(r4, "select status from public.whatsapp_accounts where tenant_id = $1", [t4])).status).toBe("connected");
+      await expect(as(o4, async (c) => c.query("select public.set_whatsapp_status($1, 'connected')", [t4]))).rejects.toThrow(/permission denied/);
+    });
+
+    it("las reglas programadas encolan una sola vez", async () => {
+      await as(o4, async (c) => c.query("update public.automation_rules set enabled = true where tenant_id = $1 and key in ('ready_reminder', 'warranty_expiring')", [t4]));
+      const order = await newOrder(r4, t4, cust4);
+      await setPrices(o4, order, 1000, 1000);
+      await moveTo(k4, order, "repairing", "ready");
+      await db.query("update public.repair_status_history set created_at = now() - interval '4 days' where repair_order_id = $1 and to_status = 'ready'", [order]);
+      await svc(async (c) => c.query("select public.enqueue_scheduled_automations()"));
+      const again = (await svc(async (c) => c.query("select public.enqueue_scheduled_automations() n"))).rows[0].n;
+      expect(again).toBe(0);
+      expect((await jobsFor(order)).filter((j) => j.event === "repair_ready_reminder")).toHaveLength(1);
+      // Garantía que vence en 5 días (regla: 7)
+      await as(r4, async (c) => c.query("select public.register_payment($1, 1000, $2)", [order, await method(t4, "cash")]));
+      await moveTo(r4, order, "delivered");
+      await db.query("update public.warranties set ends_at = now() + interval '5 days' where repair_order_id = $1", [order]);
+      await svc(async (c) => c.query("select public.enqueue_scheduled_automations()"));
+      expect((await jobsFor(order)).filter((j) => j.event === "warranty_expiring")).toHaveLength(1);
+    });
+
+    it("desconectar WhatsApp cancela lo pendiente", async () => {
+      await newOrder(r4, t4, cust4);
+      await expect(as(r4, async (c) => c.query("select public.disconnect_whatsapp($1)", [t4]))).rejects.toThrow(/forbidden/);
+      await as(o4, async (c) => c.query("select public.disconnect_whatsapp($1)", [t4]));
+      expect((await db.query("select count(*)::int n from public.automation_jobs where tenant_id = $1 and status = 'pending'", [t4])).rows[0].n).toBe(0);
+      expect((await db.query("select count(*)::int n from public.whatsapp_accounts where tenant_id = $1", [t4])).rows[0].n).toBe(0);
+      const later = await newOrder(r4, t4, cust4);
+      await expect(as(k4, async (c) => c.query("select public.enqueue_manual_message($1, (select id from public.message_templates where tenant_id = $2 limit 1))", [later, t4]))).rejects.toThrow(/whatsapp_not_connected/);
+    });
+
+    it("portal: enlace secreto, sin datos internos, vencible y revocable", async () => {
+      const order = await newOrder(r4, t4, cust4, { diagnosis: "Pin dañado (interno)", notes: "nota interna" });
+      const token = (await one<{ t: string }>(r4, "select public.create_portal_link($1, 30) t", [order])).t;
+      expect(token).toMatch(/^[a-f0-9]{64}$/);
+      await expect(as(a4, async (c) => c.query("select public.create_portal_link($1, 30)", [order]))).rejects.toThrow(/forbidden/);
+      await expect(as(outsider, async (c) => c.query("select public.create_portal_link($1, 30)", [order]))).rejects.toThrow(/forbidden/);
+      const view = (await as(null, async (c) => c.query("select public.portal_order($1) v", [token]), "anon")).rows[0].v;
+      expect(view.order.device).toBe("Samsung A52 · Negro");
+      expect(view.customer_first_name).toBe("Lucía");
+      const raw = JSON.stringify(view);
+      for (const secret of ["35123456789012", "Pin dañado", "nota interna", "Gómez"]) expect(raw).not.toContain(secret);
+      // Tokens inválidos: misma respuesta (null)
+      for (const bad of ["x", "a".repeat(64), "'; drop table x;--"]) {
+        expect((await as(null, async (c) => c.query("select public.portal_order($1) v", [bad]), "anon")).rows[0].v).toBeNull();
+      }
+      // El hash no es legible para los usuarios
+      await expect(as(o4, async (c) => c.query("select token_hash from public.portal_tokens"))).rejects.toThrow(/permission denied/);
+      const link = (await one<{ id: string; view_count: number }>(r4, "select id, view_count from public.portal_tokens where repair_order_id = $1", [order]));
+      expect(link.view_count).toBe(1);
+      expect((await as(outsider, async (c) => c.query("select 1 from public.portal_tokens where repair_order_id = $1", [order]))).rows).toHaveLength(0);
+      await as(r4, async (c) => c.query("select public.revoke_portal_link($1)", [link.id]));
+      expect((await as(null, async (c) => c.query("select public.portal_order($1) v", [token]), "anon")).rows[0].v).toBeNull();
+      // Vencido
+      const t2 = (await one<{ t: string }>(r4, "select public.create_portal_link($1, 1) t", [order])).t;
+      await db.query("update public.portal_tokens set expires_at = now() - interval '1 minute' where token_hash = public.hash_token($1)", [t2]);
+      expect((await as(null, async (c) => c.query("select public.portal_order($1) v", [t2]), "anon")).rows[0].v).toBeNull();
+      await expect(as(r4, async (c) => c.query("select public.create_portal_link($1, 365)", [order]))).rejects.toThrow(/invalid_days/);
+    });
+
+    it("notificaciones: asignación al técnico y stock bajo, cada uno ve solo las suyas", async () => {
+      const order = await newOrder(r4, t4, cust4);
+      await as(r4, async (c) => c.query("update public.repair_orders set technician_id = $2 where id = $1", [order, k4]));
+      const mine = (await as(k4, async (c) => c.query("select id, kind, link from public.notifications where tenant_id = $1", [t4]))).rows;
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ kind: "repair_assigned", link: `/repairs/${order}` });
+      expect((await as(r4, async (c) => c.query("select 1 from public.notifications where kind = 'repair_assigned'"))).rows).toHaveLength(0);
+      // Marcar como leída solo afecta las propias
+      expect((await one<{ n: number }>(r4, "select public.mark_notifications_read($1, $2) n", [t4, [mine[0].id]])).n).toBe(0);
+      expect((await one<{ n: number }>(k4, "select public.mark_notifications_read($1) n", [t4])).n).toBe(1);
+      await expect(as(k4, async (c) => c.query("update public.notifications set read_at = null"))).rejects.toThrow(/permission denied/);
+      // Stock bajo
+      const prod = (await one<{ id: string }>(o4, "insert into public.products (tenant_id, name, purchase_price, sale_price, stock, min_stock) values ($1, 'Módulo X', 100, 300, 3, 2) returning id", [t4])).id;
+      await as(o4, async (c) => c.query("select public.adjust_stock($1, -2, 'rotura')", [prod]));
+      const low = (await as(o4, async (c) => c.query("select title from public.notifications where kind = 'low_stock'"))).rows;
+      expect(low.map((x) => x.title)).toEqual(["Stock bajo: Módulo X"]);
+      expect((await as(k4, async (c) => c.query("select 1 from public.notifications where kind = 'low_stock'"))).rows).toHaveLength(0);
     });
   });
 });

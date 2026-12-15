@@ -23,6 +23,9 @@ import { SignaturePad } from "@/modules/repairs/signature-pad";
 import { StatusControl } from "@/modules/repairs/status-control";
 import { CLOSED_STATUSES, STATUS_LABELS, STATUS_TONES } from "@/modules/repairs/status";
 import { getTeam } from "@/modules/tenants/queries";
+import { SendMessageForm } from "@/modules/automations/send-message";
+import { DELIVERY_LABELS, JOB_STATUS_LABELS, type JobStatus } from "@/modules/automations/schema";
+import { PortalPanel } from "@/modules/portal/portal-panel";
 import { warrantyState } from "@/modules/warranties/state";
 
 export const metadata: Metadata = { title: "Orden de reparación" };
@@ -63,6 +66,28 @@ export default async function RepairPage({ params }: PageProps<"/repairs/[id]">)
     can(role, "warranties:read") ? supabase.from("warranties").select("id, ends_at, status").eq("repair_order_id", id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("tenants").select("receipt_terms").eq("id", tenant.id).single(),
   ]);
+  const canMessage = can(role, "messages:send");
+  const [portalLinks, waAccount, templates, jobs] = await Promise.all([
+    supabase
+      .from("portal_tokens")
+      .select("id, created_at, expires_at, view_count, last_viewed_at, created_by")
+      .eq("repair_order_id", id)
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(5),
+    supabase.from("whatsapp_accounts").select("status").eq("tenant_id", tenant.id).maybeSingle(),
+    canMessage ? supabase.from("message_templates").select("id, name").eq("tenant_id", tenant.id).eq("active", true).order("name") : Promise.resolve({ data: [] }),
+    canMessage
+      ? supabase
+          .from("automation_jobs")
+          .select("id, status, created_at, message_templates(name), message_logs(status)")
+          .eq("repair_order_id", id)
+          .order("created_at", { ascending: false })
+          .limit(5)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const waConnected = waAccount.data?.status === "connected";
   const cashOpen = seePayments && can(role, "payments:register") ? await isCashOpen(ctx) : false;
 
   // URLs firmadas de corta duración: el bucket es privado.
@@ -211,6 +236,60 @@ export default async function RepairPage({ params }: PageProps<"/repairs/[id]">)
                 <p>Técnico: {order.technician_id ? (names.get(order.technician_id) ?? "—") : "sin asignar"}</p>
                 {order.estimated_delivery_at ? <p>Entrega estimada: {formatDateIn(order.estimated_delivery_at, tenant.timezone)}</p> : null}
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Seguimiento del cliente</CardTitle>
+              <CardDescription>Enlace privado para que el cliente vea el estado sin llamar.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <PortalPanel
+                orderId={order.id}
+                orderNumber={order.order_number}
+                businessName={tenant.name}
+                whatsapp={wa}
+                links={(portalLinks.data ?? []).map((l) => ({ ...l, automatic: l.created_by === null }))}
+                canWrite={canWrite && order.status !== "canceled"}
+                timeZone={tenant.timezone}
+              />
+              {canMessage ? (
+                <div className="grid gap-2 border-t border-border pt-4">
+                  <p className="text-sm font-medium">Mensaje por WhatsApp</p>
+                  {waConnected ? (
+                    writable ? (
+                      <SendMessageForm orderId={order.id} templates={templates.data ?? []} />
+                    ) : null
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      WhatsApp Business no está conectado: los mensajes automáticos y desde plantilla están desactivados.
+                      {can(role, "settings:manage") ? (
+                        <>
+                          {" "}
+                          <Link href="/settings/whatsapp" className="text-brand underline-offset-4 hover:underline">
+                            Conectar
+                          </Link>
+                        </>
+                      ) : null}
+                    </p>
+                  )}
+                  {(jobs.data ?? []).length ? (
+                    <ul className="grid gap-1 text-xs text-muted-foreground">
+                      {(jobs.data ?? []).map((j) => (
+                        <li key={j.id} className="flex justify-between gap-2">
+                          <span className="truncate">
+                            {formatDateTime(j.created_at, tenant.timezone)} · {j.message_templates?.name ?? "—"}
+                          </span>
+                          <span className="shrink-0 text-foreground">
+                            {j.message_logs[0] ? (DELIVERY_LABELS[j.message_logs[0].status] ?? j.message_logs[0].status) : JOB_STATUS_LABELS[j.status as JobStatus]}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 

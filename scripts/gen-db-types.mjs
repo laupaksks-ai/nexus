@@ -80,7 +80,7 @@ const fns = await db.query(`
     array(select tt.typname from unnest(coalesce(p.proallargtypes, p.proargtypes::oid[])) with ordinality t(oid, i) join pg_type tt on tt.oid = t.oid order by t.i)::text[] all_udts,
     rt.typname::text ret
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_type rt on rt.oid = p.prorettype
-  where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and rt.typname <> 'trigger'
+  where n.nspname = 'public' and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute')) and rt.typname <> 'trigger'
   order by p.proname`);
 await db.end();
 const cleanup = new pg.Client({ connectionString: ADMIN_URL });

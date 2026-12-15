@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/shared/page-header";
 import { can } from "@/lib/auth/permissions";
 import { requireTenant } from "@/lib/auth/session";
-import { SettingsNav } from "@/modules/settings/settings-nav";
+import { SectionNav } from "@/components/shared/section-nav";
 
 export default async function SettingsLayout({ children }: LayoutProps<"/settings">) {
   const ctx = await requireTenant();
@@ -13,6 +13,7 @@ export default async function SettingsLayout({ children }: LayoutProps<"/setting
       ? [
           { href: "/settings/warranties", label: "Garantías" },
           { href: "/settings/payment-methods", label: "Medios de pago" },
+          { href: "/settings/whatsapp", label: "WhatsApp" },
         ]
       : []),
     { href: "/settings/subscription", label: "Suscripción" },
@@ -21,7 +22,7 @@ export default async function SettingsLayout({ children }: LayoutProps<"/setting
   return (
     <>
       <PageHeader eyebrow="Configuración" title="Configuración" description={`Datos de ${ctx.tenant.name}, tu cuenta, empleados, permisos y suscripción.`} />
-      <SettingsNav items={items} />
+      <SectionNav items={items} label="Secciones de configuración" />
       <div className="animate-fade-in">{children}</div>
     </>
   );

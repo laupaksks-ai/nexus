@@ -108,7 +108,7 @@ Migraciones versionadas en `supabase/migrations/` (y `supabase/instalar-todo.sql
 | `0004_storage` | bucket privado `nexus` con políticas por tenant |
 | `0005_phase2` | firma, búsquedas, stock bajo, resumen del panel |
 | `0006_phase3_finance` | anulación de gastos y compras, movimientos de caja, series y desgloses de reportes, totales de cobros |
-| Fase 4 | `automation_rules`, `automation_jobs`, `message_templates`, `message_logs`, `notifications`, `portal_tokens` |
+| `0007_phase4_automations` | `whatsapp_accounts` (token cifrado), `message_templates`, `automation_rules`, `automation_jobs` (cola), `message_logs`, `portal_tokens`, `notifications`; triggers de eventos y funciones del worker solo para `service_role` |
 | Fase 5 | `ai_usage_logs`, conversaciones |
 | Fase 6 | `subscription_payments`, `billing_events` (idempotencia de webhooks), `support_tickets`, `support_access_grants` |
 | Marketing | `coupons`, `coupon_redemptions`, `customer_referrals`, `campaigns` |
@@ -172,7 +172,7 @@ docs/                       arquitectura, integraciones, despliegue
 | **1 — Fundación** | Arquitectura, esquema completo de operaciones y finanzas, RLS, funciones transaccionales, auth, onboarding con prueba gratuita, sistema de diseño negro/rojo, shell responsive, equipo e invitaciones, auditoría | Migraciones aplican limpio; tests de RLS, permisos, stock y pagos en verde; typecheck, lint y build OK |
 | **2 — Operación** | Dashboard con datos reales, Clientes/CRM, Reparaciones (estados, fotos, repuestos, comprobantes PDF), Inventario, Garantías | Flujos probados end-to-end |
 | **3 — Finanzas** ✅ | Caja, pagos parciales, egresos, ventas, reportes y exportación | Cálculos verificados por tests |
-| **4 — Automatizaciones** | Motor de eventos, cola con reintentos e idempotencia, WhatsApp Cloud API, notificaciones, portal del cliente | Cola probada; integración real o marcada "no configurada" |
+| **4 — Automatizaciones** ✅ | Motor de eventos, cola con reintentos e idempotencia, WhatsApp Cloud API, notificaciones, portal del cliente | Cola probada; integración real o marcada "no configurada" |
 | **5 — IA** | Nexus AI con herramientas de solo lectura, límites de consumo, informes | Tests de aislamiento de herramientas |
 | **6 — SaaS** | Super Admin, planes, límites, Mercado Pago (suscripciones + webhooks) | Webhooks validados e idempotentes |
 | **7 — Lanzamiento** | Auditoría de seguridad, E2E, rendimiento, documentación, despliegue | Checklist de lanzamiento |
@@ -262,3 +262,53 @@ docs/                       arquitectura, integraciones, despliegue
 - Como en la Fase 2, la interfaz no se probó contra un Supabase real.
 - Las exportaciones traen hasta 50.000 filas por archivo (en bloques de 1.000).
 - Sin tests E2E de la interfaz (Fase 7).
+
+### Fase 4 — Automatizaciones: terminada en código y tests (2026-12-15)
+
+**Qué se construyó:**
+
+- Migración `20261218000007_phase4_automations.sql`:
+  - **Eventos:** un trigger sobre `repair_status_history` encola un mensaje por regla activa. Las reglas programadas (equipo listo sin retirar, garantía por vencer) las encola `enqueue_scheduled_automations()`. La idempotencia está garantizada por `unique (tenant_id, dedupe_key)`.
+  - **Cola:**
+    - `claim_automation_jobs` toma trabajos con `FOR UPDATE SKIP LOCKED` y recupera los que dejó bloqueados un worker caído.
+    - `complete_automation_job` decide el siguiente paso: enviado, reintento (1 min → 6 h), fallido con aviso a los administradores u omitido.
+    - `record_message_status` aplica los estados de entrega, que solo avanzan.
+  - Solo se encola si el negocio tiene WhatsApp **conectado** (verificado por el servidor) y el cliente es contactable.
+  - **WhatsApp:**
+    - El token se guarda cifrado (AES-256-GCM en el servidor). La columna no tiene permiso de lectura para usuarios.
+    - El estado "conectado" solo lo puede marcar `service_role`.
+  - **Portal:** el token es aleatorio y se guarda su hash. Vence, se puede revocar y lleva un contador de visitas. `portal_order()` es la única puerta pública y no expone IMEI, notas, diagnóstico, técnico ni apellido.
+  - **Notificaciones por usuario:** orden asignada, stock bajo, mensaje fallido y WhatsApp con error.
+  - Plantillas y reglas por defecto para negocios nuevos y existentes.
+- **Servidor:**
+  - Adaptador de WhatsApp Cloud API: texto o plantilla aprobada, errores clasificados (reintentable, definitivo, credenciales) y verificación de credenciales.
+  - Worker y ruta `/api/cron/automations` protegida con `CRON_SECRET`, programada en `vercel.json`.
+  - Webhook `/api/webhooks/whatsapp` con firma HMAC.
+  - Envío inmediato con `after()` al cambiar el estado: es de mejor esfuerzo y, si no sale, el cron lo cubre.
+- **Pantallas:** Automatizaciones (reglas, plantillas con variables y vista previa, historial de mensajes con reintentar y cancelar), Configuración → WhatsApp, panel "Seguimiento del cliente" en la orden, portal público `/portal/[token]` y campana más página de notificaciones.
+
+**Decisiones:**
+
+- Se usa la clave de servicio solo en el worker, el webhook y la verificación de WhatsApp. Las funciones que necesitan esa clave están concedidas únicamente a `service_role`.
+- Cada negocio usa su propio número (no uno compartido de la plataforma). La app de Meta y el secreto del webhook son de la instalación.
+- Los mensajes de texto libre solo llegan dentro de la ventana de 24 h de WhatsApp. Para avisos fuera de esa ventana se configura una plantilla aprobada por Meta; sin ella el error queda explicado y no se reintenta.
+- Sin límite de pedidos en memoria para el portal, porque en serverless no es confiable. La protección principal es la entropía del token; además se recomienda el rate limit del Firewall de Vercel (ver `docs/INTEGRACIONES.md`).
+- `SettingsNav` pasó a ser `SectionNav`, compartido entre Configuración y Automatizaciones.
+
+**Verificado:**
+
+- `npm run typecheck`, `npm run lint` y `npm run build` sin errores.
+- 126 tests en verde: 66 unitarios y 60 de base de datos.
+  - El worker se probó con un proveedor y una base simulados en el test: éxito, plantilla de Meta, reintento, token vencido y casos sin envío.
+- `instalar-todo.sql` (7 migraciones) aplicado en una base nueva; la semilla demo carga.
+- Con el servidor de producción:
+  - el cron rechaza pedidos sin el secreto o con uno incorrecto;
+  - el webhook responde la verificación de Meta, acepta un POST bien firmado y rechaza uno sin firma;
+  - el portal sale con `no-referrer`, `noindex` y `no-store`.
+- El portal se revisó con datos reales de la base local (captura en celular).
+
+**Falta, y no se declara terminado:**
+
+- Enviar un mensaje real: no hay credenciales de Meta en este entorno. El adaptador sigue la API documentada, pero ningún envío pasó por los servidores de Meta.
+- Probar las pantallas internas contra un Supabase real.
+- Aprobar el presupuesto desde el portal, bandeja de mensajes entrantes y correo electrónico como segundo canal.

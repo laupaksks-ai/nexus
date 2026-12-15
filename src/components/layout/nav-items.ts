@@ -2,6 +2,7 @@ import {
   BarChart3,
   Boxes,
   HandCoins,
+  MessageSquare,
   LayoutDashboard,
   Plus,
   Receipt,
@@ -12,6 +13,7 @@ import {
   UsersRound,
   Vault,
   Wallet,
+  Workflow,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -52,6 +54,13 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    label: "Comunicación",
+    items: [
+      { href: "/automations", label: "Automatizaciones", icon: Workflow, permission: "automations:manage" },
+      { href: "/automations/messages", label: "Mensajes", icon: MessageSquare, permission: ["automations:manage", "messages:send"] },
+    ],
+  },
+  {
     label: "Administración",
     items: [
       { href: "/settings/members", label: "Empleados", icon: Users, permission: "dashboard:read" },
@@ -72,6 +81,7 @@ export const BOTTOM_NAV: (NavItem & { primary?: boolean })[] = [
 export function isActive(pathname: string, href: string) {
   if (href === "/settings") return pathname === "/settings" || (pathname.startsWith("/settings/") && !pathname.startsWith("/settings/members"));
   if (href === "/finance") return pathname === "/finance";
+  if (href === "/automations") return pathname === "/automations" || pathname.startsWith("/automations/templates");
   if (href === "/inventory") return pathname === "/inventory" || (pathname.startsWith("/inventory/") && !pathname.startsWith("/inventory/purchases"));
   if (href === "/repairs") return pathname === "/repairs" || (pathname.startsWith("/repairs/") && pathname !== "/repairs/new");
   return pathname === href || pathname.startsWith(`${href}/`);
