@@ -18,10 +18,10 @@ export const TIMELINE = [
   { name: "3c · Comercios", from: 660, dur: 150, C: S3Store },
   { name: "4 · IA", from: 810, dur: 210, C: S4AI },
   { name: "5 · Oferta", from: 1020, dur: 180, C: S5Offer },
-  { name: "6 · CTA", from: 1200, dur: 150, C: S6CTA },
+  { name: "6 · CTA", from: 1200, dur: 180, C: S6CTA },
 ] as const;
 
-export const TOTAL_FRAMES = 1350;
+export const TOTAL_FRAMES = 1380;
 
 export const Promo: React.FC = () => {
   return (
@@ -37,9 +37,9 @@ export const Promo: React.FC = () => {
         </Sequence>
       ))}
       <Audio
-        src={staticFile("music.wav")}
+        src={staticFile("soundtrack.wav")}
         volume={(f) =>
-          interpolate(f, [0, 8, TOTAL_FRAMES - 20, TOTAL_FRAMES], [0, 1, 1, 0], {
+          interpolate(f, [0, 4, TOTAL_FRAMES - 6, TOTAL_FRAMES], [0, 1, 1, 0], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
           })

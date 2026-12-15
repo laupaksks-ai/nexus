@@ -1,6 +1,6 @@
 # Promo Reel — Apps y sistemas a medida con IA
 
-Video publicitario vertical (9:16) para Instagram Reels, 45 s, hecho con [Remotion](https://remotion.dev).
+Video publicitario vertical (9:16) para Instagram Reels, 46 s con locución, hecho con [Remotion](https://remotion.dev).
 
 ## Escenas (30 fps)
 
@@ -11,7 +11,7 @@ Video publicitario vertical (9:16) para Instagram Reels, 45 s, hecho con [Remoti
 | 3 | 12–27 s | Barberías / Gimnasios / Comercios | `src/scenes/S3Examples.tsx` |
 | 4 | 27–34 s | Asistente de IA | `src/scenes/S4AI.tsx` |
 | 5 | 34–40 s | Oferta: suscripción + 7 días gratis | `src/scenes/S5Offer.tsx` |
-| 6 | 40–45 s | Llamado a la acción | `src/scenes/S6CTA.tsx` |
+| 6 | 40–46 s | Llamado a la acción | `src/scenes/S6CTA.tsx` |
 
 Los tiempos de cada escena están en `src/Promo.tsx` (`TIMELINE`). Colores y fuentes en `src/theme.ts`.
 En los titulares, las palabras entre `*asteriscos*` salen en rojo.
@@ -25,7 +25,19 @@ con golpes alineados a cada corte de escena:
 python3 scripts/make_music.py public/music.wav
 ```
 
-Para usar otra canción, reemplazá `public/music.wav` (45 s).
+Para usar otra canción, reemplazá `public/music.wav` (46 s).
+
+## Locución
+
+`voice/locucion-adam.mp3` es la voz (ElevenLabs, voz Adam, modelo v4). El script ubica cada frase en su
+escena, limpia la voz y baja la música mientras habla. El video usa el resultado, `public/soundtrack.wav`:
+
+```bash
+python3 scripts/make_music.py public/music.wav
+scripts/mix_voiceover.sh voice/locucion-adam.mp3
+```
+
+Si cambiás la locución, ajustá los tiempos de corte en `SEGMENTS` dentro de `scripts/mix_voiceover.sh`.
 
 ## Comandos
 

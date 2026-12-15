@@ -30,8 +30,8 @@ const PlaneIcon: React.FC<{ s: number }> = ({ s }) => (
 export const S6CTA: React.FC<{ duration: number }> = ({ duration }) => {
   const frame = useCurrentFrame();
   const lines = ["TU IDEA.", "TU NEGOCIO.", "TU PROPIA APLICACIÓN."];
-  const cta = prog(frame, 70, 18);
-  const ctaPulse = frame > 90 ? 1 + Math.sin((frame - 90) / 5) * 0.03 : 1;
+  const cta = prog(frame, 94, 18);
+  const ctaPulse = frame > 112 ? 1 + Math.sin((frame - 112) / 5) * 0.03 : 1;
   const endFade = interpolate(frame, [duration - 6, duration], [1, 0.0], CLAMP);
   return (
     <SceneShell duration={duration + 20} inFrames={8}>
@@ -57,7 +57,7 @@ export const S6CTA: React.FC<{ duration: number }> = ({ duration }) => {
         })}
         <AbsoluteFill style={{ padding: "400px 70px 0", alignItems: "center" }}>
           {lines.map((l, i) => {
-            const p = prog(frame, 6 + i * 12, 18);
+            const p = prog(frame, [3, 27, 54][i], 16);
             const last = i === lines.length - 1;
             return (
               <div
@@ -85,7 +85,7 @@ export const S6CTA: React.FC<{ duration: number }> = ({ duration }) => {
           <div
             style={{
               height: 4,
-              width: interpolate(prog(frame, 40, 24), [0, 1], [0, 760]),
+              width: interpolate(prog(frame, 70, 24), [0, 1], [0, 760]),
               background: `linear-gradient(90deg, transparent, ${RED}, transparent)`,
               margin: "50px 0 46px",
               boxShadow: `0 0 20px ${RED}`,
@@ -93,7 +93,7 @@ export const S6CTA: React.FC<{ duration: number }> = ({ duration }) => {
           />
           <Headline
             text={"¿Qué necesitás para tu negocio?\n*Yo lo desarrollo.*"}
-            start={46}
+            start={74}
             size={56}
             weight={700}
             stagger={2}
@@ -137,7 +137,7 @@ export const S6CTA: React.FC<{ duration: number }> = ({ duration }) => {
             fontSize: 30,
             letterSpacing: "0.22em",
             color: "rgba(255,255,255,0.55)",
-            opacity: prog(frame, 90, 20),
+            opacity: prog(frame, 120, 20),
           }}
         >
           APPS WEB · SISTEMAS DE GESTIÓN · PÁGINAS WEB

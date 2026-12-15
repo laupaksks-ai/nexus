@@ -1,4 +1,4 @@
-"""Synthesise an original 45 s electronic tech track (120 BPM, A minor),
+"""Synthesise an original 46 s electronic tech track (120 BPM, A minor),
 with hits aligned to the video's scene cuts. Pure numpy, no samples.
 
 Run:  python3 scripts/make_music.py public/music.wav
@@ -9,7 +9,7 @@ import wave
 import numpy as np
 
 SR = 44100
-DUR = 45.0
+DUR = 46.0
 BPM = 120
 BEAT = 60 / BPM  # 0.5 s
 N = int(SR * DUR)
