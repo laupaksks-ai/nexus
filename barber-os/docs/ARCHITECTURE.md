@@ -127,7 +127,7 @@ compuestas, `created_at/updated_at`, importes `numeric(12,2)`, horarios en
 
 | Fase | Tablas |
 | --- | --- |
-| 2 | `time_off` (bloqueos/feriados), `waitlist_entries`, `booking_holds` (señas) |
+| 2 | `time_off` (bloqueos/feriados), `waitlist_entries` (creadas). Las señas quedan como monto informativo en `services`/`appointments`; el cobro y su retención llegan con Mercado Pago (fase 4). |
 | 3 | `commissions`, `expenses`, `cash_registers`, `cash_movements`, `products`, `suppliers`, `inventory_movements`, `purchases` |
 | 4 | `billing_events` (webhooks idempotentes por `provider_event_id` único), `invoices` |
 | 5 | `integrations`, `message_templates`, `message_logs`, `campaigns`, `coupons`, `loyalty_transactions`, `referrals`, `ai_usage`, `ai_actions` |
@@ -143,7 +143,7 @@ con su módulo, su RLS y sus tests (regla “no funcionalidades falsas”).
 | --- | --- | --- |
 | Fuga de datos entre barberías | Crítico | RLS en todas las tablas, FKs compuestas, trigger que impide cambiar `tenant_id`, suite de aislamiento con dos barberías. |
 | Doble reserva por concurrencia | Alto | Restricción `EXCLUDE` (gist) + test con dos conexiones simultáneas. |
-| Reservas públicas abusivas (spam) | Alto | Fase 2: RPC pública acotada, rate limiting por IP/teléfono, límite de turnos futuros por teléfono, honeypot. |
+| Reservas públicas abusivas (spam) | Alto | Fase 2 (hecho): funciones públicas acotadas, límite por barbería (30 reservas online / 10 min), turnos activos por teléfono, duplicados y lista de espera limitada. Pendiente al desplegar: límite por IP en el firewall de Vercel. |
 | Zonas horarias / DST | Medio | `timestamptz`, zona por barbería, cálculos de disponibilidad en SQL con `AT TIME ZONE`. |
 | Webhooks de pago duplicados o falsos | Crítico | Fase 4: firma `x-signature` de Mercado Pago, consulta del pago a la API, tabla con `provider_event_id` único. |
 | Costos de IA / WhatsApp descontrolados | Alto | Fase 5: `ai_usage` con presupuesto mensual por tenant y corte duro; costos por mensaje registrados. |
@@ -158,8 +158,8 @@ con su módulo, su RLS y sus tests (regla “no funcionalidades falsas”).
 
 | Fase | Contenido | Estado |
 | --- | --- | --- |
-| **1** | Arquitectura, diseño visual, autenticación, multi-tenancy, base de datos, dashboard inicial | **En curso / ver PROJECT_STATUS.md** |
-| 2 | Reservas públicas, agenda, servicios, empleados, clientes | Pendiente |
+| 1 | Arquitectura, diseño visual, autenticación, multi-tenancy, base de datos, dashboard inicial | Completada |
+| 2 | Reservas públicas, agenda, servicios, empleados, clientes | Completada |
 | 3 | Finanzas, caja, comisiones, inventario, reportes | Pendiente |
 | 4 | Mercado Pago, suscripciones, Super Admin, planes | Pendiente |
 | 5 | WhatsApp, automatizaciones, BARBER AI | Pendiente |

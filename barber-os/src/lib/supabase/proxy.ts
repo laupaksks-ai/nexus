@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Rutas accesibles sin sesión. */
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/privacidad", "/terminos", "/invite", "/manifest.webmanifest"];
+const PUBLIC_PATHS = ["/", "/b", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/privacidad", "/terminos", "/invite", "/manifest.webmanifest"];
 const AUTH_PAGES = ["/login", "/signup"];
 
 export function isPublicPath(pathname: string) {

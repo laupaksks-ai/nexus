@@ -42,8 +42,8 @@ export function BottomNav({ role }: { role: Role }) {
       aria-label="Navegación"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden"
     >
-      <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
-        {items.map(({ href, label, icon: Icon }) => {
+      <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+        {items.map(({ href, label, short, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
             <li key={href}>
@@ -53,7 +53,7 @@ export function BottomNav({ role }: { role: Role }) {
                 className={cn("pressable flex h-16 flex-col items-center justify-center gap-1 text-[11px]", active ? "text-foreground" : "text-muted-foreground")}
               >
                 <Icon className={cn("size-5", active && "text-silver")} />
-                {label}
+                <span className="max-w-full truncate px-0.5">{short ?? label}</span>
               </Link>
             </li>
           );

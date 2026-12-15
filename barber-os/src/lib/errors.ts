@@ -38,6 +38,18 @@ const DB_MESSAGES: Record<string, string> = {
   invalid_range: "El rango de fechas no es válido (máximo un año).",
   not_authenticated: "Tu sesión expiró. Volvé a iniciar sesión.",
   forbidden: "No tenés permisos para realizar esta acción.",
+  slot_taken: "Ese horario ya no está disponible. Elegí otro.",
+  booking_unavailable: "Esta barbería no está recibiendo reservas online en este momento.",
+  booking_rate_limited: "Recibimos demasiadas solicitudes. Probá de nuevo en unos minutos.",
+  booking_limit_phone: "Ya tenés el máximo de turnos activos con ese teléfono. Cancelá alguno o comunicate con la barbería.",
+  booking_duplicate: "Ya tenés un turno reservado en ese horario.",
+  cancel_too_late: "Ya no se puede cambiar este turno online. Comunicate con la barbería.",
+  appointment_not_found: "No encontramos ese turno. Revisá el enlace.",
+  appointment_not_changeable: "Este turno ya no se puede modificar.",
+  invalid_phone: "Teléfono inválido.",
+  invalid_name: "Ingresá tu nombre completo.",
+  invalid_email: "Correo electrónico inválido.",
+  invalid_amount: "El monto debe ser mayor a cero.",
 };
 
 interface PgLikeError {

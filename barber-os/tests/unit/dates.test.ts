@@ -64,3 +64,21 @@ describe("avisos de suscripción", () => {
     expect(accessNotice({ ...base, status: "active", trial_ends_at: null }, NOW)).toBeNull();
   });
 });
+
+describe("zonas horarias de la barbería", () => {
+  it("convierte hora local a UTC (Argentina, sin horario de verano)", async () => {
+    const { zonedToUtc, timeIn, dateIn, weekdayOf } = await import("@/lib/dates");
+    expect(zonedToUtc("2026-12-16", "10:00", "America/Argentina/Buenos_Aires").toISOString()).toBe("2026-12-16T13:00:00.000Z");
+    expect(zonedToUtc("2026-12-16", "23:30", "America/Argentina/Buenos_Aires").toISOString()).toBe("2026-12-17T02:30:00.000Z");
+    expect(timeIn("2026-12-17T02:30:00.000Z", "America/Argentina/Buenos_Aires")).toBe("23:30");
+    expect(dateIn("2026-12-17T02:30:00.000Z", "America/Argentina/Buenos_Aires")).toBe("2026-12-16");
+    expect(weekdayOf("2026-12-16")).toBe(3);
+  });
+
+  it("respeta el horario de verano (Santiago de Chile)", async () => {
+    const { zonedToUtc } = await import("@/lib/dates");
+    expect(zonedToUtc("2026-12-16", "10:00", "America/Santiago").toISOString()).toBe("2026-12-16T13:00:00.000Z"); // UTC-3 en verano
+    expect(zonedToUtc("2026-07-16", "10:00", "America/Santiago").toISOString()).toBe("2026-07-16T14:00:00.000Z"); // UTC-4 en invierno
+    expect(zonedToUtc("2026-07-16", "10:00", "America/Mexico_City").toISOString()).toBe("2026-07-16T16:00:00.000Z");
+  });
+});

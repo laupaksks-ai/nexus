@@ -47,6 +47,21 @@ insert into public.platform_admins (user_id) select id from auth.users where ema
 
 **Datos de demostración**: desde el onboarding, “Explorar con datos de demostración” crea una barbería separada, marcada `is_demo` y con datos ficticios (función `create_demo_tenant`). Nunca se mezcla con datos reales.
 
+### Stack local completo (Supabase CLI + Docker)
+
+`supabase/config.jsonc` permite levantar Postgres, Auth y la API de Supabase en tu máquina y aplica todas las migraciones:
+
+```bash
+npx supabase start -x studio,imgproxy,mailpit,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
+npx supabase status -o env   # URL y ANON_KEY locales para .env.local
+```
+
+Las claves que imprime el CLI son de demostración y solo sirven localmente.
+
+## Reservas online
+
+Cada barbería tiene su página pública en `/b/<slug>` (enlace en Configuración → Reservas). Los clientes reservan sin cuenta; reciben un enlace privado `/b/<slug>/turno/<token>` para cancelar o reprogramar. Las reglas (anticipación mínima, ventana, límites por teléfono y por barbería, suscripción activa) se aplican en la base de datos.
+
 ## Tests
 
 ```bash
@@ -54,6 +69,14 @@ npm test                      # unitarios
 npm run typecheck && npm run lint
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
 ```
+
+E2E (requiere el stack local de Supabase, `npm run build && npm start` con `.env.local` apuntando a él, y Playwright con Chromium):
+
+```bash
+npm run test:e2e   # registro → barbería → servicios y horarios → reserva pública en celular → reprogramación → agenda → cobro → clientes → CSV → cancelación
+```
+
+Las capturas quedan en `test-results/e2e/`.
 
 Los tests de base crean y borran su propia base (`barber_os_test`), aplican un *shim* mínimo de Supabase (`tests/db/supabase-shim.sql`) y todas las migraciones, y verifican aislamiento entre barberías, permisos por rol, doble reserva concurrente, inmutabilidad y auditoría.
 

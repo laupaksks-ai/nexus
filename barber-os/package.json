@@ -11,7 +11,8 @@
     "test": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
     "test:all": "vitest run",
-    "db:bundle": "tsx scripts/bundle-sql.ts"
+    "db:bundle": "tsx scripts/bundle-sql.ts",
+    "test:e2e": "node tests/e2e/booking-flow.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

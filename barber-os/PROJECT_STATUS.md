@@ -1,49 +1,88 @@
 # BARBER OS — Estado del proyecto
 
-Última actualización: 15/12/2026 · **Fase actual: 1 completada (pendiente validación E2E contra Supabase real)**
+Última actualización: 15/12/2026 · **Fase actual: 2 completada** (Reservas, Agenda, Servicios, Equipo, Clientes)
 
-## Funcionalidades terminadas (Fase 1)
+## Validación sobre Supabase
+
+No hubo acceso a un proyecto Supabase en la nube: la API de gestión rechazó la credencial disponible y no se cargó otra. En su lugar, todo se validó contra el **stack oficial de Supabase en local** (`supabase start`, Docker):
+
+- Las 9 migraciones se aplican sin errores sobre la imagen oficial de Postgres 17 de Supabase.
+- La app (build de producción) se recorrió de punta a punta con Auth, PostgREST y RLS reales (`npm run test:e2e`).
+
+Falta repetir `supabase db push` y la prueba E2E sobre el proyecto de producción cuando exista (ver checklist abajo).
+
+## Funcionalidades terminadas
+
+### Fase 2
+
+| Área | Detalle | Verificado con |
+| --- | --- | --- |
+| Servicios | Alta y edición con duración, margen posterior (buffer), precio, seña sugerida, pausa/activación, aviso “sin barberos” | E2E + unit |
+| Equipo | Fichas de barberos (nombre visible, cuenta vinculada, teléfono, correo, color, comisión, presentación, activo), servicios habilitados, horario semanal con varios tramos y descansos (guardado atómico), vacaciones y ausencias | E2E + tests DB |
+| Bloqueos | Feriados y cierres de toda la barbería; vacaciones o ausencias por barbero; quitan esos horarios de la disponibilidad | Tests DB |
+| Motor de disponibilidad | En SQL, por zona horaria de la barbería: horario − descansos − bloqueos − turnos activos (con buffer), intervalo configurable, anticipación mínima, ventana máxima, “cualquier barbero” | 25 tests DB + E2E |
+| Reserva pública `/b/<slug>` | Sin cuenta, para celular: servicio → barbero o cualquiera → día y horario → datos con aceptación de privacidad y consentimiento de marketing opcional → confirmación con enlace de gestión | E2E (Pixel 5) |
+| Anti-abuso | Validación en la base de datos. Máximo de turnos activos por teléfono (configurable). No se permiten turnos duplicados. Límite de 30 reservas online cada 10 minutos por barbería. Lista de espera: hasta 3 pedidos por teléfono por día. Una barbería suspendida no recibe reservas. Si dos clientes reservan el mismo horario a la vez, solo una reserva entra | Tests DB (incl. 2 conexiones concurrentes) + E2E |
+| Gestión por enlace | Token aleatorio (solo se guarda su hash). Permite ver, reprogramar con el mismo barbero y cancelar, respetando la anticipación configurada. No expone el teléfono del cliente | Tests DB + E2E |
+| Lista de espera | Si no hay horarios, el cliente se anota; recepción la ve en la agenda del día y la marca contactada/agendada/descartada | Tests DB |
+| Agenda | Vista diaria por barbero (columnas en escritorio, apilada en celular). Navegación por día y filtro por barbero. Alta de turno con búsqueda de cliente o alta rápida y horarios sugeridos. Acciones: confirmar, completar, ausente, deshacer ausencia, reprogramar (con historial), cancelar con motivo. Cobro rápido con propina, que registra el pago (no lo procesa) y completa el turno. El barbero solo opera su propia agenda | E2E + tests DB |
+| Clientes (CRM) | Listado con búsqueda y segmentos: frecuentes, nuevos, inactivos, VIP (umbral configurable), cancelan seguido, archivados. Ficha con visitas, próximo turno, cancelaciones y ausencias, gasto total (solo con permiso de finanzas), barbero habitual e historial. Edición, preferencias, notas y archivado. Consentimiento de marketing con fecha y origen | E2E + tests DB |
+| Exportación | CSV solo para dueño/encargado, con protección contra inyección de fórmulas; cada exportación queda en auditoría | E2E + unit |
+| Ajustes de reservas | Intervalo, anticipación mínima, ventana, anticipación para cancelar, máximo por teléfono, confirmación automática, umbral VIP; enlace público para copiar | E2E |
+
+### Fase 1
 
 | Área | Detalle | Verificado con |
 | --- | --- | --- |
 | Arquitectura | Monolito modular, app independiente en `barber-os/`, documentación en `docs/ARCHITECTURE.md` | Revisión |
-| Base de datos | 7 migraciones versionadas: tenants, perfiles, roles, permisos, membresías, invitaciones, super admins, planes, suscripciones, servicios, equipo, horarios, descansos, clientes, turnos, historial de turnos, cobros, auditoría, notificaciones | Tests DB |
-| Multi-tenancy | RLS en todas las tablas, FKs compuestas `(tenant_id, id)`, `tenant_id` inmutable, anon sin acceso salvo catálogo de planes | 49 tests DB |
-| Roles | Owner, Manager, Receptionist, Barber (matriz en `role_permissions`, idéntica a la de TypeScript) + Super Admin de plataforma sin acceso a clientes/turnos/cobros | Tests DB + unit |
-| Doble reserva | Restricción `EXCLUDE` gist por barbero y rango; probado con dos conexiones concurrentes | Test DB |
-| Trazabilidad | Cobros inmutables (solo inserción), auditoría inmutable por triggers, historial de cada turno | Tests DB |
-| Suscripción | Alta con prueba de 14 días del plan por defecto; planes/precios como datos (START 14.900 / PRO 29.900 / AI 49.900 ARS iniciales); solo la plataforma modifica suscripciones | Tests DB |
-| Autenticación | Registro (con aceptación de términos), ingreso, recuperación, cambio de contraseña, callback PKCE/OTP, protección de rutas en `proxy.ts` | Build + unit |
-| Onboarding | Creación de barbería (slug, teléfono E.164, zona horaria, dueño-barbero opcional) y demo ficticia separada | Tests DB + build |
-| Equipo | Invitaciones por enlace (token hasheado, vence en 7 días, ligado al correo), cambio de rol con jerarquía, quitar miembro, último dueño protegido | Tests DB |
-| Dashboard | Facturación del día/mes/período, turnos, completados, cancelaciones, ausencias, ocupación (horario − descansos), clientes nuevos, barberos activos, ticket promedio, comparación con período anterior, gráfico diario, próximos clientes, filtros por fecha. Barbero: solo lo propio y sin importes | Tests DB + QA visual |
-| Configuración | Datos de la barbería, equipo, suscripción (lectura), auditoría paginada, perfil | Build |
-| Diseño | Tema negro/grafito/blanco/plata, responsive, navegación inferior móvil, estados vacíos, carga y error | QA visual 1440 px y Pixel 5 |
-| Legal | Borradores de privacidad (Ley 25.326) y términos, marcados para revisión legal | — |
+| Multi-tenancy | RLS en todas las tablas, FKs compuestas `(tenant_id, id)`, `tenant_id` inmutable, anon solo vía funciones públicas acotadas | Tests DB |
+| Roles | Owner, Manager, Receptionist, Barber + Super Admin de plataforma sin acceso a datos de clientes | Tests DB + unit |
+| Doble reserva | Restricción `EXCLUDE` por barbero y rango horario | Tests DB + E2E |
+| Trazabilidad | Cobros inmutables, auditoría inmutable, historial de cada turno | Tests DB |
+| Suscripción | Prueba de 14 días; planes y precios como datos | Tests DB |
+| Auth, onboarding, equipo (accesos), dashboard, configuración, legal | Ver detalle en `docs/ARCHITECTURE.md` | Tests DB + E2E (registro y onboarding) |
 
 ## Pruebas realizadas
 
-- `npm test` — 43 tests unitarios (permisos, teléfonos AR, slugs, formularios, fechas por zona horaria, avisos de suscripción, redirecciones, mapeo de errores): **OK**
-- `npm run test:db` — 49 tests sobre PostgreSQL 16 real: **OK**
-- `npm run typecheck`, `npm run lint`, `next build`: **OK**
-- QA visual con Playwright: portada, registro y panel (con métricas reales calculadas por `dashboard_summary` sobre la demo) en escritorio y celular. Se corrigieron: logo SVG en móvil, desborde del filtro de fechas, porcentajes partidos, mayúsculas de la etiqueta de período.
+- `npm test`: 52 tests unitarios, **OK**. Cubren permisos, teléfonos, fechas y zonas horarias (incluido el horario de verano de Chile), validaciones de reservas, CSV seguro y ajustes.
+- `npm run test:db`: 77 tests, **OK**, sobre PostgreSQL 16 y sobre el Postgres 17 de Supabase.
+- `npm run test:e2e`, **OK, sin errores de consola**. Recorre:
+  1. registro y creación de la barbería;
+  2. servicios, dos barberos con horarios, y ajustes de reservas;
+  3. reserva pública desde un celular;
+  4. el mismo horario: el segundo cliente queda con el otro barbero y al tercero ya no se le ofrece;
+  5. reprogramación por enlace;
+  6. agenda, cobro con propina y alta de un turno interno;
+  7. clientes y exportación CSV;
+  8. un turno cobrado no se puede cancelar online; la cancelación por enlace funciona.
+- `npm run typecheck`, `npm run lint`, `next build`: **OK**.
+- QA visual a 1440 px y en Pixel 5. Se corrigieron:
+  - la agenda en celular, que ahora se apila;
+  - la etiqueta de la barra inferior;
+  - el formato del teléfono en la página pública;
+  - la autoselección del barbero en “Nuevo turno”.
+
+## Decisiones a revisar
+
+- Desde la agenda interna el personal puede agendar fuera del horario publicado (por ejemplo, un turno especial). La superposición sigue bloqueada por la base de datos; las reservas online solo usan horarios libres.
+- Si un barbero da de alta un walk-in con un teléfono ya registrado, el turno se asocia a esa ficha existente aunque el barbero no pudiera verla antes.
+- Mercado Pago se puede elegir como medio de pago, pero solo como registro manual. El cobro real llega en la fase 4.
 
 ## Errores conocidos / limitaciones
 
-- **Sin prueba E2E contra un proyecto Supabase real**: Auth/PostgREST no se pudieron ejercitar en este entorno. Hay que aplicar las migraciones a un proyecto y recorrer registro → barbería → invitación → panel.
-- Las invitaciones se comparten copiando el enlace: el envío por correo requiere configurar el proveedor de e-mail.
-- El estado `suspended` todavía no bloquea la escritura (se aplicará en la fase 4 junto con Mercado Pago).
-- Rate limiting no implementado aún (necesario antes de abrir las reservas públicas en la fase 2).
-- El onboarding no permite subir logo (Storage se incorpora en la fase 2 con fotos de barberos).
+- **No validado sobre un proyecto Supabase en la nube** (ver arriba). Checklist de puesta en marcha:
+  1. `supabase db push`
+  2. URL de callback en Auth
+  3. `npm run test:e2e` apuntando al deploy
+- Fotos de barberos y logo: requieren Storage (pendiente; la ficha lo indica).
+- Recordatorios y confirmaciones automáticas por WhatsApp o correo: fase 5 / proveedor de e-mail. Hoy la confirmación se muestra en pantalla con el enlace de gestión.
+- Señas: el monto se informa al reservar, pero el cobro online requiere Mercado Pago (fase 4).
+- No hay vista semanal de agenda (solo diaria).
+- El límite de reservas es por barbería y por teléfono, no por IP. Para un límite por IP hace falta un servicio externo (por ejemplo, el firewall de Vercel) al desplegar.
+- El estado `suspended` bloquea las reservas online, pero todavía no bloquea la escritura interna (fase 4).
 
-## Pendientes / próximos pasos (Fase 2)
+## Próximos pasos (Fase 3: Finanzas, caja, comisiones, inventario, reportes)
 
-1. Validar Fase 1 en Supabase real (checklist arriba).
-2. Servicios: ABM con duración, buffer y precio.
-3. Equipo: fichas de barberos, servicios habilitados, comisión, foto (Storage).
-4. Horarios, descansos, feriados y bloqueos (`time_off`).
-5. Motor de disponibilidad en SQL (zona horaria, buffers, descansos, bloqueos).
-6. Reserva pública `/b/[slug]` sin cuenta: RPC acotada, rate limiting, prevención de abuso, confirmación, cancelación/reprogramación por enlace firmado, lista de espera, señas (estructura).
-7. Agenda operativa (día/semana por barbero) con acciones de un toque: confirmar, completar, ausente, cobrar.
-8. CRM: ficha, historial, métricas calculadas, filtros (frecuentes, nuevos, inactivos, VIP, cancelaciones) y exportación autorizada.
-9. E2E con Playwright del flujo de reserva.
+1. Caja diaria, ingresos y gastos, liquidación de comisiones por barbero y reversos de cobros.
+2. Inventario: productos, stock y ventas en mostrador.
+3. Reportes: ingresos por barbero, servicio y medio de pago; exportaciones.

@@ -7,7 +7,8 @@ export default async function SettingsLayout({ children }: LayoutProps<"/setting
   const ctx = await requireTenant();
   const items = [
     { href: "/settings", label: "Barbería" },
-    { href: "/settings/team", label: "Equipo" },
+    { href: "/settings/booking", label: "Reservas" },
+    { href: "/settings/team", label: "Accesos" },
     ...(can(ctx.role, "billing:view") ? [{ href: "/settings/subscription", label: "Suscripción" }] : []),
     ...(can(ctx.role, "audit:view") ? [{ href: "/settings/audit", label: "Auditoría" }] : []),
     { href: "/settings/profile", label: "Mi perfil" },

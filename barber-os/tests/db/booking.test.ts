@@ -288,6 +288,45 @@ d("BARBER OS — reservas", () => {
       expect(await as(db, stranger, (c) => count(c, "select count(*) as n from public.customer_stats"))).toBe(0);
     });
 
+    it("set_weekly_schedule reemplaza el horario de forma atómica y exige permiso", async () => {
+      const before = await count(db, "select count(*) as n from public.working_hours where employee_id = $1", [e2]);
+      // Un solapamiento hace fallar todo: no se pierde el horario anterior.
+      await expect(
+        as(db, owner, (c) =>
+          c.query("select public.set_weekly_schedule($1, $2, '[]')", [e2, JSON.stringify([{ weekday: 1, start_time: "10:00", end_time: "14:00" }, { weekday: 1, start_time: "13:00", end_time: "18:00" }])]),
+        ),
+      ).rejects.toThrow();
+      expect(await count(db, "select count(*) as n from public.working_hours where employee_id = $1", [e2])).toBe(before);
+      await expect(as(db, barber, (c) => c.query("select public.set_weekly_schedule($1, '[]', '[]')", [e2]))).rejects.toThrow(/forbidden/);
+      await as(db, owner, (c) =>
+        c.query("select public.set_weekly_schedule($1, $2, $3)", [
+          e2,
+          JSON.stringify([0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start_time: "10:00", end_time: "14:00" }))),
+          JSON.stringify([{ weekday: 1, start_time: "12:00", end_time: "12:30", label: "Almuerzo" }]),
+        ]),
+      );
+      expect(await count(db, "select count(*) as n from public.working_hours where employee_id = $1", [e2])).toBe(7);
+      expect(await count(db, "select count(*) as n from public.breaks where employee_id = $1", [e2])).toBe(1);
+    });
+
+    it("set_employee_services sincroniza la lista y respeta el aislamiento", async () => {
+      await as(db, owner, (c) => c.query("select public.set_employee_services($1, $2)", [e2, [corte, barba]]));
+      expect(await count(db, "select count(*) as n from public.employee_services where employee_id = $1", [e2])).toBe(2);
+      await as(db, owner, (c) => c.query("select public.set_employee_services($1, $2)", [e2, [corte]]));
+      expect(await count(db, "select count(*) as n from public.employee_services where employee_id = $1", [e2])).toBe(1);
+      await expect(as(db, stranger, (c) => c.query("select public.set_employee_services($1, $2)", [e2, [corte]]))).rejects.toThrow(/forbidden/);
+    });
+
+    it("charge_appointment registra cobro y propina, completa el turno y no cobra turnos ajenos", async () => {
+      const a = (await book("+5491150000060", "10:00", e1, { date: addDays(todayIn(TZ), 4) })).appointment_id;
+      await expect(as(db, stranger, (c) => c.query("select public.charge_appointment($1, 'cash', 9000)", [a]))).rejects.toThrow(/appointment_not_found/);
+      await expect(as(db, owner, (c) => c.query("select public.charge_appointment($1, 'cash', 0)", [a]))).rejects.toThrow(/invalid_amount/);
+      await as(db, owner, (c) => c.query("select public.charge_appointment($1, 'debit_card', 9000, 1500, 'ok')", [a]));
+      const p = await db.query<{ kind: string; amount: string }>("select kind, amount from public.payments where appointment_id = $1 order by kind", [a]);
+      expect(p.rows.map((r) => [r.kind, Number(r.amount)])).toEqual([["service", 9000], ["tip", 1500]]);
+      expect((await one<{ status: string }>(db, "select status from public.appointments where id = $1", [a])).status).toBe("completed");
+    });
+
     it("find_or_create_customer reutiliza por teléfono y exige permiso", async () => {
       const id1 = (await as(db, barber, (c) => one<{ id: string }>(c, "select public.find_or_create_customer($1, 'Walk In', '+5491150000050') as id", [tenant]))).id;
       const id2 = (await as(db, owner, (c) => one<{ id: string }>(c, "select public.find_or_create_customer($1, 'Otro Nombre', '+5491150000050') as id", [tenant]))).id;

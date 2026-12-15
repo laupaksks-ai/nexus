@@ -81,3 +81,50 @@ export function relativeChange(current: number | null | undefined, previous: num
   if (current == null || previous == null || previous === 0) return null;
   return (current - previous) / previous;
 }
+
+const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] as const;
+export const WEEKDAY_LABELS = WEEKDAYS;
+
+/** Día de la semana (0 = domingo) de una fecha de calendario. */
+export function weekdayOf(date: DateString): number {
+  return new Date(`${date}T12:00:00Z`).getUTCDay();
+}
+
+/** Desfase (minutos) de `timeZone` respecto de UTC en el instante dado. */
+function offsetMinutes(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(at);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return Math.round((asUtc - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
+}
+
+/**
+ * Convierte una fecha y hora locales de la barbería (YYYY-MM-DD, HH:MM) al
+ * instante UTC correspondiente. Funciona con cualquier zona IANA, con o sin
+ * horario de verano.
+ */
+export function zonedToUtc(date: DateString, time: string, timeZone: string): Date {
+  const [h, m] = time.split(":").map(Number);
+  const guess = Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)), h, m);
+  const first = guess - offsetMinutes(timeZone, new Date(guess)) * 60_000;
+  return new Date(guess - offsetMinutes(timeZone, new Date(first)) * 60_000);
+}
+
+/** Fecha local (YYYY-MM-DD) de un instante en la zona de la barbería. */
+export function dateIn(value: string | Date, timeZone: string): DateString {
+  return todayIn(timeZone, new Date(value));
+}
+
+/** Hora local HH:MM de un instante en la zona de la barbería. */
+export function timeIn(value: string | Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+}
