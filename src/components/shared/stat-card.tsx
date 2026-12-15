@@ -28,14 +28,14 @@ export function StatCard({
       {accent ? <div className="pointer-events-none absolute -right-10 -top-10 size-32 rounded-full bg-primary/20 blur-3xl" /> : null}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-        {Icon ? <Icon className="size-4 text-muted-foreground transition-colors group-hover:text-primary" /> : null}
+        {Icon ? <Icon className="size-4 text-muted-foreground transition-colors group-hover:text-brand" /> : null}
       </div>
       <p
         className={cn(
           "truncate text-2xl font-semibold tracking-tight tabular",
           tone === "warning" && "text-warning",
           tone === "danger" && "text-destructive",
-          tone === "success" && "text-primary",
+          tone === "success" && "text-success",
         )}
       >
         <CountUp value={value} />

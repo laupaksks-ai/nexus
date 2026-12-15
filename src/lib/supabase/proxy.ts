@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/offline", "/sw.js", "/manifest.webmanifest"];
+// /portal: enlace secreto del cliente. /api/cron y /api/webhooks validan su propio secreto o firma.
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/auth", "/setup", "/manifest.webmanifest", "/portal", "/api/cron", "/api/webhooks"];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
 function isPublic(pathname: string) {
@@ -11,7 +12,7 @@ function isPublic(pathname: string) {
 /**
  * Refreshes the Supabase session cookie on every request and performs
  * coarse route protection. Fine-grained authorization happens on the server
- * (requireOrg / can()) and in Postgres RLS.
+ * (requireTenant / authorize / can()) and in Postgres RLS.
  */
 export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -19,7 +20,7 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!url || !key) {
-    if (pathname.startsWith("/setup") || pathname.startsWith("/_next") || pathname === "/offline") return NextResponse.next();
+    if (pathname.startsWith("/setup") || pathname.startsWith("/_next")) return NextResponse.next();
     return NextResponse.redirect(new URL("/setup", request.url));
   }
 

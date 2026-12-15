@@ -1,213 +1,153 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { z } from "zod";
 import {
-  AlertTriangle,
+  AlarmClock,
   ArrowRight,
-  BellRing,
-  Bug,
-  CalendarClock,
-  ClipboardCheck,
-  HeartPulse,
-  PawPrint,
+  Boxes,
+  CheckCircle2,
+  Circle,
+  Clock,
+  CreditCard,
+  PackageCheck,
   ShieldAlert,
-  Siren,
-  Sparkles,
-  Syringe,
+  ShieldCheck,
+  UsersRound,
+  Wallet,
+  Wrench,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarList } from "@/components/charts/bar-list";
-import { ActivityChart } from "@/components/charts/lazy";
-import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
-import { can } from "@/lib/auth/permissions";
-import { requireOrg } from "@/lib/auth/session";
-import { addDays, relativeDue, todayIn } from "@/lib/dates";
-import { formatDate, formatNumber } from "@/lib/format";
-import { ALERT_SEVERITY, HEALTH_STATUS, INCIDENT_STATUS, SEVERITY, TASK_KIND } from "@/lib/labels";
-import { alertHref } from "@/lib/links";
-import { cn } from "@/lib/utils";
-import { getDashboardSummary } from "@/server/dashboard";
-import { getOpenAlerts } from "@/server/lookups";
-import { CreateDemoButton } from "@/modules/demo/create-demo-button";
-import type { HealthStatus, Incident, Task } from "@/types/domain";
+import { can, ROLE_LABELS } from "@/lib/auth/permissions";
+import { requireTenant } from "@/lib/auth/session";
+import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { financeSummarySchema } from "@/modules/finance/report";
+import { REPAIR_STATUSES, STATUS_LABELS } from "@/modules/repairs/status";
+import { SUBSCRIPTION_STATUS_LABELS } from "@/types/domain";
 
-export const metadata: Metadata = { title: "Panel" };
+export const metadata: Metadata = { title: "Inicio" };
 
-export default async function DashboardPage() {
-  const ctx = await requireOrg();
-  const today = todayIn(ctx.org.timezone);
-  const n = (v: number) => formatNumber(v, 0);
+const num = z.coerce.number();
+/** Forma de `dashboard_summary` (jsonb): se valida en vez de confiar en un cast. */
+const summarySchema = z.object({
+  open: num,
+  by_status: z.record(z.string(), num),
+  ready: num,
+  overdue: num,
+  received_today: num,
+  delivered_today: num,
+  received_month: num,
+  delivered_month: num,
+  low_stock: num,
+  warranties_expiring: num,
+  open_claims: num,
+  customers: num,
+  new_customers_month: num,
+  finance: financeSummarySchema
+    .extend({ collected_today: num })
+    .nullable(),
+});
 
-  const [summary, alerts, upcomingRes, incidentsRes] = await Promise.all([
-    getDashboardSummary(ctx, today),
-    getOpenAlerts(ctx, 6),
-    ctx.supabase
-      .from("tasks")
-      .select("id, kind, title, due_date, priority, animal_id, animals(code, name)")
-      .eq("org_id", ctx.org.id)
-      .eq("status", "pending")
-      .lte("due_date", addDays(today, 14))
-      .order("due_date")
-      .limit(8),
-    ctx.supabase
-      .from("incidents")
-      .select("id, code, title, severity, status, suspected_outbreak, occurred_at, animals(code, name)")
-      .eq("org_id", ctx.org.id)
-      .in("status", ["open", "monitoring"])
-      .order("occurred_at", { ascending: false })
-      .limit(5),
+export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
+  const ctx = await requireTenant("dashboard:read");
+  const sp = await searchParams;
+  const { supabase, tenant, role, subscription: sub } = ctx;
+
+  const [{ count: members }, { data: t }, summaryRes] = await Promise.all([
+    supabase.from("tenant_members").select("user_id", { count: "exact", head: true }).eq("tenant_id", tenant.id).eq("status", "active"),
+    supabase.from("tenants").select("phone, address, receipt_terms").eq("id", tenant.id).single(),
+    supabase.rpc("dashboard_summary", { p_tenant: tenant.id }),
   ]);
+  if (summaryRes.error) throw summaryRes.error;
+  const s = summarySchema.parse(summaryRes.data);
+
+  const daysLeft = sub?.daysLeft ?? 0;
   const firstName = ctx.profile?.full_name?.split(" ")[0];
-  const canWrite = can(ctx.role, "records:create");
+  const canManage = can(role, "settings:manage");
+  const canWarranties = can(role, "warranties:read");
+  const canRepairsWrite = can(role, "repairs:write") && ctx.access === "full";
 
-  if (summary.animals_registered === 0) {
-    return (
-      <>
-        <PageHeader eyebrow={ctx.org.name} title={`Hola${firstName ? `, ${firstName}` : ""}`} description="Tu centro de inteligencia sanitaria está listo." />
-        <EmptyState
-          icon={PawPrint}
-          title="Todavía no hay animales registrados"
-          description="Cargá tus establecimientos y animales para activar el panel, las alertas y el calendario sanitario. También podés explorar VETGUARD con una organización de demostración con datos ficticios."
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              {can(ctx.role, "animals:write") ? (
-                <Button asChild>
-                  <Link href="/animals/new">Registrar el primer animal</Link>
-                </Button>
-              ) : null}
-              {can(ctx.role, "establishments:manage") ? (
-                <Button asChild variant="outline">
-                  <Link href="/establishments">Cargar establecimientos</Link>
-                </Button>
-              ) : null}
-              {!ctx.memberships.some((m) => m.org.is_demo) ? <CreateDemoButton /> : null}
-            </div>
-          }
-        />
-      </>
-    );
-  }
+  const steps = [
+    { done: Boolean(t?.phone && t?.address), label: "Completá teléfono y dirección del negocio", hint: "Salen en los comprobantes.", href: "/settings", show: canManage },
+    { done: Boolean(t?.receipt_terms), label: "Escribí las condiciones del comprobante de recepción", hint: "Plazos de retiro, responsabilidad por datos, garantía.", href: "/settings", show: canManage },
+    { done: (members ?? 0) > 1, label: "Invitá a tu equipo", hint: "Técnicos, recepción o contador, cada uno con sus permisos.", href: "/settings/members", show: can(role, "members:manage") },
+    { done: s.customers > 0 || s.received_month > 0, label: "Recibí tu primer equipo", hint: "Cargá cliente, equipo y falla; se genera el comprobante.", href: "/repairs/new", show: canRepairsWrite },
+  ].filter((x) => x.show);
+  const pendingSteps = steps.filter((x) => !x.done).length;
 
-  const alertTotal = Object.values(summary.alerts).reduce((s, v) => s + (v ?? 0), 0);
-  const tasks = (upcomingRes.data ?? []) as unknown as (Pick<Task, "id" | "kind" | "title" | "due_date" | "priority" | "animal_id"> & {
-    animals: { code: string; name: string | null } | null;
-  })[];
-  const incidents = (incidentsRes.data ?? []) as unknown as (Pick<Incident, "id" | "code" | "title" | "severity" | "status" | "suspected_outbreak" | "occurred_at"> & {
-    animals: { code: string; name: string | null } | null;
-  })[];
-  const statusItems = (Object.keys(HEALTH_STATUS) as HealthStatus[])
-    .filter((s) => (summary.by_status[s] ?? 0) > 0)
-    .map((s) => ({ key: s, label: HEALTH_STATUS[s].label, value: summary.by_status[s] ?? 0 }));
-  const healthyPct = summary.animals_total ? Math.round(((summary.by_status.healthy ?? 0) / summary.animals_total) * 100) : 0;
+  const pipeline = REPAIR_STATUSES.filter((st) => st !== "delivered" && st !== "canceled").map((st) => ({ status: st, count: s.by_status[st] ?? 0 }));
+  const maxCount = Math.max(1, ...pipeline.map((p) => p.count));
+
+  const alerts = [
+    { show: s.overdue > 0, label: `${s.overdue} ${s.overdue === 1 ? "orden atrasada" : "órdenes atrasadas"}`, hint: "Pasó la fecha prometida y todavía no están listas.", href: "/repairs?status=overdue", icon: AlarmClock },
+    { show: s.ready > 0, label: `${s.ready} ${s.ready === 1 ? "equipo listo" : "equipos listos"} para retirar`, hint: "Avisale al cliente.", href: "/repairs?status=ready", icon: PackageCheck },
+    { show: s.low_stock > 0, label: `${s.low_stock} ${s.low_stock === 1 ? "producto" : "productos"} con stock bajo`, hint: "En el mínimo o por debajo.", href: "/inventory?view=low", icon: Boxes },
+    { show: canWarranties && s.open_claims > 0, label: `${s.open_claims} ${s.open_claims === 1 ? "reclamo" : "reclamos"} de garantía abiertos`, hint: "Esperan resolución.", href: "/warranties?view=claimed", icon: ShieldAlert },
+    { show: canWarranties && s.warranties_expiring > 0, label: `${s.warranties_expiring} ${s.warranties_expiring === 1 ? "garantía vence" : "garantías vencen"} en 7 días`, hint: "Por si el cliente necesita revisión.", href: "/warranties?view=expiring", icon: ShieldCheck },
+  ].filter((a) => a.show);
 
   return (
     <>
-      <PageHeader
-        eyebrow={ctx.org.name}
-        title={`Hola${firstName ? `, ${firstName}` : ""}`}
-        description={`Resumen sanitario al ${formatDate(today, "long")}.`}
-        actions={
-          canWrite ? (
-            <>
-              <Button asChild variant="outline">
-                <Link href="/intelligence">
-                  <Sparkles /> Consultar Intelligence
-                </Link>
-              </Button>
-              <Button asChild>
-                <Link href="/inspections/new">
-                  <ClipboardCheck /> Nueva inspección
-                </Link>
-              </Button>
-            </>
-          ) : null
-        }
-      />
+      {sp.denied ? (
+        <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm">
+          No tenés permisos para abrir esa sección con tu rol ({ROLE_LABELS[role]}).
+        </p>
+      ) : null}
+      <PageHeader eyebrow={tenant.name} title={firstName ? `Hola, ${firstName}` : "Inicio"} description="Así está tu taller hoy." />
 
-      {summary.outbreaks_suspected > 0 || (summary.alerts.critical ?? 0) > 0 ? (
-        <div role="alert" className="animate-fade-up mb-4 flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm sm:flex-row sm:items-center">
-          <span className="relative flex size-5 shrink-0 items-center justify-center text-destructive">
-            <span className="vg-live absolute inset-0.5 rounded-full opacity-40" aria-hidden />
-            <Siren className="relative size-5" />
-          </span>
-          <p className="flex-1">
-            {summary.outbreaks_suspected > 0 ? (
-              <>
-                <strong>
-                  {summary.outbreaks_suspected} sospecha{summary.outbreaks_suspected === 1 ? "" : "s"} de brote activa{summary.outbreaks_suspected === 1 ? "" : "s"}.
-                </strong>{" "}
-              </>
-            ) : null}
-            {(summary.alerts.critical ?? 0) > 0 ? <>{summary.alerts.critical} alerta(s) crítica(s) sin resolver. </> : null}
-            Ante signos graves, priorizá la evaluación veterinaria presencial.
-          </p>
-          <Button asChild size="sm" variant="destructive">
-            <Link href="/alerts?severity=critical">Ver alertas críticas</Link>
-          </Button>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 stagger">
+        <StatCard label="En curso" value={formatNumber(s.open)} hint={`${s.received_today} recibidas hoy`} icon={Wrench} href="/repairs" accent />
+        <StatCard label="Listas para retirar" value={formatNumber(s.ready)} hint={`${s.delivered_today} entregadas hoy`} icon={PackageCheck} href="/repairs?status=ready" tone={s.ready > 0 ? "success" : "default"} />
+        <StatCard label="Atrasadas" value={formatNumber(s.overdue)} hint="Fecha prometida vencida" icon={AlarmClock} href="/repairs?status=overdue" tone={s.overdue > 0 ? "danger" : "default"} />
+        <StatCard label="Clientes" value={formatNumber(s.customers)} hint={`${s.new_customers_month} nuevos este mes`} icon={UsersRound} href="/customers" />
+      </div>
+
+      {s.finance ? (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4 stagger">
+          <StatCard label="Cobrado hoy" value={formatMoney(s.finance.collected_today)} icon={Wallet} href="/finance/payments?period=today" />
+          <StatCard label="Cobrado en el mes" value={formatMoney(s.finance.collected)} hint="Pagos registrados, sin anulados" icon={Wallet} href="/finance/payments" />
+          <StatCard label="Facturado en el mes" value={formatMoney(s.finance.revenue)} hint={`${s.finance.repairs_delivered} reparaciones entregadas`} icon={CreditCard} href="/finance" />
+          <StatCard
+            label="Saldo a cobrar"
+            value={formatMoney(s.finance.receivable)}
+            hint="Equipos entregados con deuda"
+            icon={CreditCard}
+            tone={s.finance.receivable > 0 ? "warning" : "default"}
+          />
         </div>
       ) : null}
 
-      <section aria-label="Indicadores" className="stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <StatCard label="Animales activos" value={n(summary.animals_total)} icon={PawPrint} hint={`${summary.by_species.length} especies`} href="/animals" accent />
-        <StatCard label="En seguimiento" value={n(summary.follow_up)} icon={HeartPulse} hint="Observación, signos, tratamiento o aislamiento" href="/animals?status=follow_up" tone={summary.follow_up ? "warning" : "default"} />
-        <StatCard label="Casos activos" value={n(summary.incidents_active)} icon={ShieldAlert} hint={`${summary.incidents_critical} de severidad alta o crítica`} href="/incidents" tone={summary.incidents_critical ? "danger" : "default"} />
-        <StatCard label="Alertas pendientes" value={n(alertTotal)} icon={BellRing} hint={`${summary.alerts.critical ?? 0} críticas · ${summary.alerts.high ?? 0} altas`} href="/alerts" tone={(summary.alerts.critical ?? 0) > 0 ? "danger" : alertTotal ? "warning" : "default"} />
-        <StatCard label="Inspecciones (30 días)" value={n(summary.inspections_30d)} icon={ClipboardCheck} hint={`${summary.inspections_month} en el mes`} href="/inspections" />
-        <StatCard label="Vacunaciones próximas" value={n(summary.vaccinations_upcoming)} icon={Syringe} hint={summary.vaccinations_overdue ? `${summary.vaccinations_overdue} vencidas` : "Próximos 30 días"} href="/calendar?kind=vaccination" tone={summary.vaccinations_overdue ? "warning" : "default"} />
-        <StatCard label="Desparasitaciones" value={n(summary.dewormings_pending)} icon={Bug} hint="Pendientes o en los próximos 30 días" href="/calendar?kind=deworming" />
-        <StatCard label="Tareas vencidas" value={n(summary.tasks_overdue)} icon={CalendarClock} hint={`${summary.tasks_today} para hoy`} href="/calendar?view=overdue" tone={summary.tasks_overdue ? "danger" : "success"} />
-        <StatCard label="Sin novedades" value={`${healthyPct}%`} icon={HeartPulse} hint="De los animales activos" tone="success" />
-        <StatCard label="Sospechas de brote" value={n(summary.outbreaks_suspected)} icon={AlertTriangle} hint="Casos activos marcados" href="/incidents?outbreak=1" tone={summary.outbreaks_suspected ? "danger" : "default"} />
-      </section>
-
-      <div className="stagger mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <div>
-              <CardTitle>Actividad sanitaria</CardTitle>
-              <CardDescription>Inspecciones realizadas y casos registrados por semana (últimas 12 semanas).</CardDescription>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/statistics">
-                Estadísticas <ArrowRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <ActivityChart data={summary.activity} />
-          </CardContent>
-        </Card>
-
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Centro de alertas</CardTitle>
-              <CardDescription>Lo más urgente primero.</CardDescription>
+              <CardTitle>Taller por estado</CardTitle>
+              <CardDescription>
+                Este mes: {s.received_month} recibidas · {s.delivered_month} entregadas.
+              </CardDescription>
             </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/alerts">
-                Todas <ArrowRight />
-              </Link>
-            </Button>
           </CardHeader>
           <CardContent>
-            {alerts.items.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No hay alertas pendientes.</p>
+            {s.open === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No hay órdenes en curso.{" "}
+                {canRepairsWrite ? (
+                  <Link href="/repairs/new" className="text-brand underline-offset-4 hover:underline">
+                    Recibir un equipo
+                  </Link>
+                ) : null}
+              </p>
             ) : (
-              <ul className="stagger grid gap-2">
-                {alerts.items.map((a) => (
-                  <li key={a.id}>
-                    <Link href={alertHref(a)} className="pressable flex items-start gap-3 rounded-lg border border-border/60 p-2.5 text-sm hover:border-primary/40 hover:bg-accent/40">
-                      <Badge variant={ALERT_SEVERITY[a.severity].variant} className="mt-0.5 shrink-0">
-                        {ALERT_SEVERITY[a.severity].label}
-                      </Badge>
-                      <span className="min-w-0">
-                        <span className="line-clamp-2">{a.title}</span>
-                        {a.due_date ? <span className="text-xs text-muted-foreground">{relativeDue(a.due_date, today)}</span> : null}
+              <ul className="space-y-2">
+                {pipeline.map((p) => (
+                  <li key={p.status}>
+                    <Link href={`/repairs?status=${p.status}`} className="group grid grid-cols-[9rem_1fr_2.5rem] items-center gap-3 rounded-md px-1 py-1 text-sm hover:bg-muted/40">
+                      <span className="truncate text-muted-foreground group-hover:text-foreground">{STATUS_LABELS[p.status]}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-muted">
+                        <span className="block h-full rounded-full bg-primary" style={{ width: `${(p.count / maxCount) * 100}%` }} />
                       </span>
+                      <span className="text-right font-medium tabular">{p.count}</span>
                     </Link>
                   </li>
                 ))}
@@ -219,95 +159,82 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Animales por especie</CardTitle>
-              <CardDescription>Activos (sin bajas ni fallecidos).</CardDescription>
+              <CardTitle>Para atender</CardTitle>
+              <CardDescription>{alerts.length ? "Lo que necesita acción." : "Nada pendiente por ahora."}</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
-            <BarList items={summary.by_species.map((s) => ({ key: s.species_id, label: s.name, value: s.count }))} format={n} emptyText="Sin animales activos." />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Estado sanitario</CardTitle>
-              <CardDescription>Distribución de todos los animales registrados.</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <BarList items={statusItems} format={n} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Próximas tareas</CardTitle>
-              <CardDescription>Vencidas y de los próximos 14 días.</CardDescription>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/calendar">
-                Calendario <ArrowRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {tasks.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Sin tareas pendientes próximas.</p>
-            ) : (
-              <ul className="stagger divide-y divide-border">
-                {tasks.map((t) => {
-                  const overdue = t.due_date < today;
-                  return (
-                    <li key={t.id} className="flex items-center gap-3 py-2 text-sm">
-                      <span className={cn("w-20 shrink-0 text-xs tabular", overdue ? "font-medium text-destructive" : "text-muted-foreground")}>{relativeDue(t.due_date, today)}</span>
-                      <Link href={`/calendar?date=${t.due_date}&task=${t.id}`} className="min-w-0 flex-1 truncate hover:text-primary">
-                        {t.title}
-                      </Link>
-                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{TASK_KIND[t.kind]}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="xl:col-span-3">
-          <CardHeader>
-            <div>
-              <CardTitle>Casos activos</CardTitle>
-              <CardDescription>Incidentes abiertos o en seguimiento.</CardDescription>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/incidents">
-                Ver todos <ArrowRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {incidents.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No hay casos activos.</p>
-            ) : (
-              <ul className="stagger divide-y divide-border">
-                {incidents.map((i) => (
-                  <li key={i.id}>
-                    <Link href={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm hover:text-primary">
-                      <span className="font-mono text-xs text-muted-foreground">{i.code}</span>
-                      <span className="min-w-0 flex-1 truncate font-medium">{i.title}</span>
-                      {i.animals ? <span className="text-xs text-muted-foreground">{i.animals.name ?? i.animals.code}</span> : null}
-                      {i.suspected_outbreak ? <Badge variant="destructive">Sospecha de brote</Badge> : null}
-                      <Badge variant={SEVERITY[i.severity].variant}>{SEVERITY[i.severity].label}</Badge>
-                      <Badge variant={INCIDENT_STATUS[i.status].variant}>{INCIDENT_STATUS[i.status].label}</Badge>
-                      <span className="text-xs text-muted-foreground">{formatDate(i.occurred_at)}</span>
+            {alerts.length ? (
+              <ul className="divide-y divide-border">
+                {alerts.map((a) => (
+                  <li key={a.href}>
+                    <Link href={a.href} className="group flex items-center gap-3 py-3 text-sm">
+                      <a.icon className="size-5 shrink-0 text-brand" />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium">{a.label}</span>
+                        <span className="block text-xs text-muted-foreground">{a.hint}</span>
+                      </span>
+                      <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand" />
                     </Link>
                   </li>
                 ))}
               </ul>
+            ) : (
+              <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                <CheckCircle2 className="size-5 text-success" /> Todo al día.
+              </p>
             )}
           </CardContent>
         </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {steps.length && pendingSteps > 0 ? (
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Puesta en marcha</CardTitle>
+                <CardDescription>
+                  {steps.length - pendingSteps} de {steps.length} pasos completos.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-border">
+                {steps.map((x) => (
+                  <li key={x.label}>
+                    <Link href={x.href} className="group flex items-center gap-3 py-3 text-sm">
+                      {x.done ? <CheckCircle2 className="size-5 shrink-0 text-success" /> : <Circle className="size-5 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0 flex-1">
+                        <span className={x.done ? "text-muted-foreground line-through" : "font-medium"}>{x.label}</span>
+                        <span className="block text-xs text-muted-foreground">{x.hint}</span>
+                      </span>
+                      <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <StatCard
+            label="Suscripción"
+            value={sub ? SUBSCRIPTION_STATUS_LABELS[sub.status] : "Sin plan"}
+            hint={sub ? `Plan ${sub.planName}` : undefined}
+            icon={CreditCard}
+            href="/settings/subscription"
+            tone={ctx.access === "full" ? "default" : "danger"}
+          />
+          <StatCard
+            label={sub?.status === "trialing" ? "Días de prueba" : "Acceso hasta"}
+            value={sub ? (sub.status === "trialing" ? String(daysLeft) : formatDate(sub.accessUntil)) : "—"}
+            hint={sub ? `Hasta el ${formatDate(sub.accessUntil)} · equipo de ${members ?? 0}` : undefined}
+            icon={Clock}
+            tone={sub?.status === "trialing" && daysLeft <= 2 ? "warning" : "default"}
+          />
+        </div>
       </div>
     </>
   );

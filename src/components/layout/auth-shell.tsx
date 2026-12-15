@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BrainCircuit, ShieldCheck, WifiOff } from "lucide-react";
+import { ShieldCheck, Smartphone, Wrench } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
@@ -9,22 +9,22 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
       <aside className="relative hidden overflow-hidden border-r border-border bg-sidebar lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div className="absolute inset-0 bg-grid opacity-60 [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_70%)]" />
         <div className="absolute -left-24 top-1/3 size-96 rounded-full bg-primary/25 blur-[120px]" />
-        <div className="absolute bottom-0 right-0 size-80 rounded-full bg-info/20 blur-[120px]" />
+        <div className="absolute bottom-0 right-0 size-80 rounded-full bg-primary/10 blur-[120px]" />
         <Link href="/" className="relative">
           <Logo tagline />
         </Link>
         <div className="relative max-w-md space-y-8">
           <h2 className="text-4xl font-semibold leading-tight tracking-tight">
-            Sanidad animal, <span className="text-gradient">bajo control.</span>
+            Tu servicio técnico, <span className="text-gradient">bajo control total.</span>
           </h2>
           <ul className="space-y-4 text-sm text-muted-foreground">
             {[
-              { icon: WifiOff, text: "Inspecciones de campo desde el celular, incluso sin conexión." },
-              { icon: BrainCircuit, text: "VETGUARD Intelligence orienta y prioriza; nunca reemplaza al veterinario." },
-              { icon: ShieldCheck, text: "Trazabilidad completa: ningún registro sanitario se borra en silencio." },
+              { icon: Wrench, text: "Órdenes de reparación, repuestos, pagos y garantías en un solo lugar." },
+              { icon: Smartphone, text: "Pensado para usar en el mostrador desde el celular o la computadora." },
+              { icon: ShieldCheck, text: "Cada negocio con sus datos aislados, permisos por empleado y auditoría." },
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-start gap-3">
-                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-brand">
                   <Icon className="size-4" />
                 </span>
                 {text}
@@ -32,7 +32,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
             ))}
           </ul>
         </div>
-        <p className="relative text-xs text-muted-foreground">© {new Date().getFullYear()} VETGUARD · Animal Health Intelligence</p>
+        <p className="relative text-xs text-muted-foreground">© {new Date().getFullYear()} NEXUS REPAIR 2.0 · Control total. Reparaciones inteligentes.</p>
       </aside>
       <section className="flex flex-col items-center justify-center px-6 py-12">
         <div className="w-full max-w-sm animate-fade-up">

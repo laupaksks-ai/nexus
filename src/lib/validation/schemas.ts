@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Esquemas Zod compartidos: los usan las acciones del servidor (autoritativas),
- * la sincronización sin conexión y los formularios del cliente.
+ * Esquemas Zod compartidos: los usan las acciones del servidor (autoritativas)
+ * y los formularios del cliente.
  */
 
 export const optionalText = (max: number) =>
@@ -15,10 +15,10 @@ export const optionalText = (max: number) =>
     .optional()
     .transform((v) => v ?? null);
 
-const requiredText = (min: number, max: number, msg = "Campo obligatorio.") => z.string().trim().min(min, msg).max(max, `Máximo ${max} caracteres.`);
+export const requiredText = (min: number, max: number, msg = "Campo obligatorio.") => z.string().trim().min(min, msg).max(max, `Máximo ${max} caracteres.`);
 
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida.");
-const optionalDate = z
+export const optionalDate = z
   .union([isoDate, z.literal(""), z.null()])
   .optional()
   .transform((v) => (v ? v : null));
@@ -34,7 +34,7 @@ export const checkbox = z
   .optional()
   .transform((v) => v === true || v === "on" || v === "true");
 
-const optionalNumber = (min: number, max: number, msg = "Valor fuera de rango.") =>
+export const optionalNumber = (min: number, max: number, msg = "Valor fuera de rango.") =>
   z
     .union([z.number(), z.string(), z.null()])
     .optional()
@@ -51,10 +51,8 @@ export const tagList = (maxItems: number, maxLen = 80) =>
       return [...new Set(arr.map((s) => s.trim().toLowerCase()).filter(Boolean))].slice(0, maxItems).map((s) => s.slice(0, maxLen));
     });
 
-const notFuture = (d: string | null) => !d || d <= new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-
 // --- Auth -------------------------------------------------------------------
-export const emailSchema = z.email("Correo electrónico inválido.").trim().toLowerCase();
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email("Correo electrónico inválido."));
 export const passwordSchema = z
   .string()
   .min(8, "Mínimo 8 caracteres.")
@@ -73,268 +71,94 @@ export const signInSchema = z.object({
   password: z.string().min(1, "Ingresá tu contraseña."),
 });
 
-// --- Organización y equipo ----------------------------------------------------
-export const organizationSchema = z.object({
-  name: requiredText(2, 80, "Ingresá un nombre (mínimo 2 caracteres)."),
-  slug: z
+// --- Negocio (tenant) y equipo -------------------------------------------------
+export const AR_PROVINCES = [
+  "Buenos Aires", "CABA", "Catamarca", "Chaco", "Chubut", "Córdoba", "Corrientes", "Entre Ríos", "Formosa", "Jujuy",
+  "La Pampa", "La Rioja", "Mendoza", "Misiones", "Neuquén", "Río Negro", "Salta", "San Juan", "San Luis", "Santa Cruz",
+  "Santa Fe", "Santiago del Estero", "Tierra del Fuego", "Tucumán",
+] as const;
+
+export const slugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9]([a-z0-9-]{1,46}[a-z0-9])$/, "Solo minúsculas, números y guiones (3 a 48 caracteres).");
+
+export const tenantCreateSchema = z.object({
+  name: requiredText(2, 80, "Ingresá el nombre del negocio (mínimo 2 caracteres)."),
+  slug: slugSchema,
+  phone: optionalText(40),
+  city: optionalText(80),
+  province: optionalText(80),
+});
+
+export const TIMEZONES = [
+  "America/Argentina/Cordoba", "America/Argentina/Buenos_Aires", "America/Argentina/Mendoza", "America/Argentina/Salta",
+  "America/Argentina/Tucuman", "America/Argentina/Jujuy", "America/Argentina/Catamarca", "America/Argentina/La_Rioja",
+  "America/Argentina/San_Juan", "America/Argentina/San_Luis", "America/Argentina/Rio_Gallegos", "America/Argentina/Ushuaia",
+] as const;
+
+export const tenantUpdateSchema = z.object({
+  name: requiredText(2, 80, "Ingresá el nombre del negocio."),
+  legal_name: optionalText(120),
+  tax_id: z
     .string()
     .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9]([a-z0-9-]{1,46}[a-z0-9])$/, "Solo minúsculas, números y guiones (3 a 48 caracteres)."),
-  kind: optionalText(60),
-  region: optionalText(120),
+    .transform((v) => v.replace(/[^\d]/g, ""))
+    .refine((v) => v === "" || /^\d{11}$/.test(v), "El CUIT debe tener 11 dígitos.")
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  phone: optionalText(40),
+  email: z
+    .union([z.email("Correo electrónico inválido.").trim().toLowerCase(), z.literal(""), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+  address: optionalText(200),
+  city: optionalText(80),
+  province: optionalText(80),
+  timezone: z.enum(TIMEZONES, "Zona horaria inválida."),
+  order_prefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{1,6}$/, "Prefijo: letras o números, hasta 6."),
+  receipt_terms: optionalText(4000),
 });
 
-export const organizationUpdateSchema = organizationSchema.omit({ slug: true }).extend({
-  timezone: z.string().trim().min(3).max(60),
-});
-
-export const memberRoles = ["admin", "supervisor", "inspector", "viewer"] as const;
-export const inviteSchema = z.object({ email: emailSchema, role: z.enum(memberRoles, "Rol inválido.") });
-export const roleChangeSchema = z.object({ userId: uuid, role: z.enum(memberRoles) });
+/** Roles que se pueden asignar desde la interfaz (el propietario se transfiere aparte). */
+export const assignableRoles = ["admin", "technician", "receptionist", "accountant"] as const;
+export const inviteSchema = z.object({ email: emailSchema, role: z.enum(assignableRoles, "Rol inválido.") });
+export const roleChangeSchema = z.object({ userId: uuid, role: z.enum([...assignableRoles, "owner"] as const, "Rol inválido.") });
 
 export const profileSchema = z.object({
   full_name: requiredText(2, 120, "Ingresá tu nombre."),
-  professional_id: optionalText(60),
+  phone: optionalText(40),
 });
 
-// --- Especies y establecimientos ---------------------------------------------
-export const speciesSchema = z.object({
-  name: requiredText(2, 60, "Ingresá el nombre de la especie."),
-  code: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9_]{2,30}$/, "Código: minúsculas, números o guion bajo (2 a 30)."),
-});
+export const reasonSchema = requiredText(3, 300, "Indicá el motivo (mínimo 3 caracteres).");
 
-export const establishmentKinds = ["campo", "tambo", "haras", "feedlot", "granja", "refugio", "clinica", "domicilio", "via_publica", "otro"] as const;
-export const establishmentSchema = z
-  .object({
-    name: requiredText(2, 120, "Ingresá el nombre del establecimiento."),
-    kind: z.enum(establishmentKinds),
-    address: optionalText(200),
-    locality: optionalText(120),
-    zone: optionalText(80),
-    latitude: optionalNumber(-90, 90, "Latitud inválida (−90 a 90)."),
-    longitude: optionalNumber(-180, 180, "Longitud inválida (−180 a 180)."),
-    responsible_name: optionalText(120),
-    phone: optionalText(40),
-    registry_number: optionalText(60),
-    notes: optionalText(2000),
-    active: checkbox,
-  })
-  .refine((v) => (v.latitude === null) === (v.longitude === null), { message: "Completá latitud y longitud, o ninguna.", path: ["longitude"] });
-
-// --- Animales -------------------------------------------------------------------
-export const animalSexes = ["male", "female", "unknown"] as const;
-export const healthStatuses = ["healthy", "observation", "sick", "treatment", "isolation", "deceased", "transferred"] as const;
-
-export const animalSchema = z.object({
-  code: optionalText(40),
-  name: optionalText(120),
-  species_id: uuid,
-  breed: optionalText(80),
-  sex: z.enum(animalSexes).default("unknown"),
-  birth_date: optionalDate.refine(notFuture, "La fecha no puede ser futura."),
-  birth_date_estimated: checkbox,
-  color: optionalText(80),
-  markings: optionalText(500),
-  tag_number: optionalText(60),
-  microchip: optionalText(23).refine((v) => !v || /^[0-9A-Za-z]{6,23}$/.test(v), "Microchip: 6 a 23 letras o números, sin espacios."),
-  establishment_id: optionalUuid,
-  location_detail: optionalText(120),
-  health_status: z.enum(healthStatuses).default("healthy"),
-  responsible_id: optionalUuid,
-  owner_name: optionalText(120),
-  owner_contact: optionalText(120),
-  notes: optionalText(4000),
-});
-export type AnimalInput = z.infer<typeof animalSchema>;
-
-export const archiveSchema = z.object({
-  reason: requiredText(3, 300, "Indicá el motivo de la baja."),
-  status: z.enum(["deceased", "transferred"]),
-});
-
-export const voidSchema = z.object({ reason: requiredText(3, 300, "Indicá el motivo de la anulación.") });
-
-// --- Actuaciones sanitarias ---------------------------------------------------
-export const healthEventKinds = ["vaccination", "deworming", "treatment", "vet_control", "exam", "procedure", "other"] as const;
-export const healthEventSchema = z
-  .object({
-    animal_id: uuid,
-    kind: z.enum(healthEventKinds),
-    event_date: isoDate.refine(notFuture, "La fecha no puede ser futura."),
-    product: optionalText(160),
-    dose: optionalText(120),
-    route: optionalText(60),
-    batch: optionalText(60),
-    prescribed_by: optionalText(160),
-    administered_by: optionalText(160),
-    next_due_date: optionalDate,
-    notes: optionalText(4000),
-    incident_id: optionalUuid,
-    client_uuid: optionalUuid,
-  })
-  .refine((v) => v.kind !== "treatment" || Boolean(v.prescribed_by), {
-    message: "Registrá qué profesional veterinario indicó el tratamiento.",
-    path: ["prescribed_by"],
-  })
-  .refine((v) => !v.next_due_date || v.next_due_date >= v.event_date, { message: "Debe ser posterior a la fecha de la actuación.", path: ["next_due_date"] });
-
-// --- Inspecciones ----------------------------------------------------------------
-export const behaviors = ["normal", "apathetic", "restless", "aggressive", "isolated", "other"] as const;
-export const feedings = ["normal", "reduced", "absent", "increased", "unknown"] as const;
-export const generalStates = ["good", "fair", "poor", "critical"] as const;
-const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+/** Importe en pesos: acepta "12.500,50" o "12500.50". */
+export const money = (opts: { min?: number; max?: number; optional?: boolean } = {}) =>
   z
-    .union([z.enum(values), z.literal(""), z.null()])
+    .union([z.number(), z.string(), z.null()])
     .optional()
-    .transform((v) => (v ? (v as T[number]) : null));
+    .transform((v) => {
+      if (v === "" || v === null || v === undefined) return null;
+      if (typeof v === "number") return v;
+      const s = v.trim().replace(/\s|\$/g, "");
+      // Formato es-AR: puntos de miles y coma decimal ("12.500" son doce mil quinientos)
+      const normalized = s.includes(",")
+        ? s.replace(/\./g, "").replace(",", ".")
+        : /^-?\d{1,3}(\.\d{3})+$/.test(s)
+          ? s.replace(/\./g, "")
+          : s;
+      return Number(normalized);
+    })
+    .refine((v) => v === null || (Number.isFinite(v) && v >= (opts.min ?? 0) && v <= (opts.max ?? 999_999_999)), "Importe inválido.")
+    .refine((v) => opts.optional !== false || v !== null, "Ingresá un importe.")
+    .transform((v) => (v === null ? null : Math.round(v * 100) / 100));
 
-export const inspectionSchema = z
-  .object({
-    kind: z.enum(["individual", "group", "biosecurity"]).default("individual"),
-    performed_at: z.iso.datetime({ offset: true, error: "Fecha y hora inválidas." }).optional(),
-    establishment_id: optionalUuid,
-    animal_id: optionalUuid,
-    group_label: optionalText(120),
-    group_size: optionalNumber(1, 100000, "Cantidad inválida."),
-    species_id: optionalUuid,
-    body_condition: optionalNumber(1, 5, "Escala de 1 a 5."),
-    temperature_c: optionalNumber(30, 45, "Temperatura entre 30 y 45 °C."),
-    behavior: optionalEnum(behaviors),
-    feeding: optionalEnum(feedings),
-    general_state: optionalEnum(generalStates),
-    lesions: optionalText(2000),
-    clinical_signs: tagList(40),
-    observations: optionalText(4000),
-    actions_taken: optionalText(2000),
-    follow_up_required: checkbox,
-    follow_up_date: optionalDate,
-    checklist: z.record(z.string().max(60), z.union([z.enum(["ok", "fail", "na"]), z.string().max(300)])).default({}),
-    latitude: optionalNumber(-90, 90),
-    longitude: optionalNumber(-180, 180),
-    session_id: optionalUuid,
-    client_uuid: optionalUuid,
-  })
-  .refine((v) => v.kind === "biosecurity" || v.animal_id || v.group_label, {
-    message: "Elegí un animal o describí el grupo inspeccionado.",
-    path: ["animal_id"],
-  });
-export type InspectionInput = z.infer<typeof inspectionSchema>;
-
-// --- Incidentes ------------------------------------------------------------------
-export const severities = ["low", "moderate", "high", "critical"] as const;
-export const incidentStatuses = ["open", "monitoring", "resolved", "closed", "dismissed"] as const;
-export const incidentSchema = z.object({
-  title: requiredText(3, 160, "Describí brevemente el caso (mínimo 3 caracteres)."),
-  description: optionalText(6000),
-  animal_id: optionalUuid,
-  establishment_id: optionalUuid,
-  species_id: optionalUuid,
-  affected_count: optionalNumber(1, 100000, "Cantidad inválida.").transform((v) => v ?? 1),
-  signs: tagList(40),
-  severity: z.enum(severities).default("moderate"),
-  suspected_outbreak: checkbox,
-  zoonotic_suspicion: checkbox,
-  vet_notified: checkbox,
-  vet_name: optionalText(160),
-  occurred_at: z.iso.datetime({ offset: true }).optional(),
-  inspection_id: optionalUuid,
-  ai_analysis_id: optionalUuid,
-  source: z.enum(["manual", "inspection", "intelligence", "field"]).default("manual"),
-  client_uuid: optionalUuid,
-});
-
-export const incidentStatusSchema = z.object({
-  status: z.enum(incidentStatuses),
-  note: optionalText(4000),
-  resolution: optionalText(4000),
-});
-
-export const incidentUpdateSchema = z.object({ body: requiredText(1, 4000, "Escribí la actualización.") });
-
-// --- Observaciones -----------------------------------------------------------------
-export const noteSchema = z.object({
-  animal_id: uuid,
-  body: requiredText(1, 4000, "Escribí la observación."),
-  is_concern: checkbox,
-  client_uuid: optionalUuid,
-});
-
-// --- Tareas y protocolos -----------------------------------------------------------
-export const taskKinds = ["vaccination", "deworming", "inspection", "vet_control", "treatment_followup", "follow_up", "reminder", "other"] as const;
-export const taskPriorities = ["low", "normal", "high", "urgent"] as const;
-export const taskSchema = z.object({
-  kind: z.enum(taskKinds),
-  title: requiredText(3, 160, "Ingresá un título (mínimo 3 caracteres)."),
-  description: optionalText(2000),
-  due_date: isoDate,
-  animal_id: optionalUuid,
-  establishment_id: optionalUuid,
-  incident_id: optionalUuid,
-  assigned_to: optionalUuid,
-  priority: z.enum(taskPriorities).default("normal"),
-});
-
-export const taskCompletionSchema = z.object({ notes: optionalText(2000) });
-
-export const protocolKinds = ["vaccination", "deworming", "vet_control", "inspection"] as const;
-export const protocolSchema = z
-  .object({
-    name: requiredText(3, 120, "Ingresá un nombre."),
-    species_id: uuid,
-    kind: z.enum(protocolKinds),
-    description: optionalText(4000),
-    product_hint: optionalText(160),
-    min_age_days: optionalNumber(0, 36500).transform((v) => v ?? 0),
-    max_age_days: optionalNumber(0, 36500),
-    interval_days: z.coerce.number({ error: "Indicá cada cuántos días se repite." }).int().min(1).max(3650),
-    context: optionalText(300),
-  })
-  .refine((v) => v.max_age_days === null || v.max_age_days >= v.min_age_days, { message: "Debe ser mayor o igual a la edad mínima.", path: ["max_age_days"] });
-
-export const professionalValidationSchema = z.object({
-  name: requiredText(3, 160, "Nombre y apellido del profesional veterinario."),
-  license: requiredText(2, 60, "Matrícula profesional."),
-  confirm: checkbox.refine((v) => v, "Confirmá que el profesional revisó el contenido."),
-});
-
-// --- Alertas ---------------------------------------------------------------------------
-export const alertUpdateSchema = z.object({
-  status: z.enum(["open", "acknowledged", "resolved", "dismissed"]),
-  assigned_to: optionalUuid,
-  due_date: optionalDate,
-  notes: optionalText(2000),
-});
-
-export const manualAlertSchema = z.object({
-  title: requiredText(3, 200, "Ingresá un título."),
-  detail: optionalText(2000),
-  severity: z.enum(["critical", "high", "moderate", "info"]),
-  animal_id: optionalUuid,
-  establishment_id: optionalUuid,
-  assigned_to: optionalUuid,
-  due_date: optionalDate,
-});
-
-export const ruleParamsSchema = z.record(z.string().regex(/^[a-z_]{2,30}$/), z.coerce.number().int().min(0).max(3650));
-
-// --- VETGUARD Intelligence -------------------------------------------------------------
-export const aiImageSchema = z.object({
-  media_type: z.enum(["image/jpeg", "image/png", "image/webp"]),
-  data: z
-    .string()
-    .max(2_800_000, "Imagen demasiado grande (máx. ~2 MB).")
-    .regex(/^[A-Za-z0-9+/=]+$/, "Imagen inválida."),
-});
-
-export const analyzeRequestSchema = z.object({
-  text: requiredText(10, 6000, "Describí lo observado (mínimo 10 caracteres)."),
-  animal_id: optionalUuid,
-  images: z.array(aiImageSchema).max(3, "Máximo 3 imágenes.").default([]),
-});
-
-export const tagScanRequestSchema = z.object({ image: aiImageSchema });
+/** Importe obligatorio (tipado como número, nunca null). */
+export const requiredMoney = (opts: { min?: number; max?: number } = {}) => money({ ...opts, optional: false }).pipe(z.number());

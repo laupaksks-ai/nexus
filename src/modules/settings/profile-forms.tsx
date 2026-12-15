@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { useServerAction } from "@/hooks/use-server-action";
 import { changePasswordAction, updateProfileAction } from "@/modules/auth/actions";
 
-export function ProfileForm({ fullName, email, professionalId }: { fullName: string; email: string; professionalId?: string | null }) {
+export function ProfileForm({ fullName, email, phone }: { fullName: string; email: string; phone?: string | null }) {
   const router = useRouter();
   const { run, pending, fieldErrors } = useServerAction(updateProfileAction, { onSuccess: () => router.refresh() });
   return (
@@ -16,13 +16,8 @@ export function ProfileForm({ fullName, email, professionalId }: { fullName: str
       <FormField label="Nombre completo" htmlFor="fullName" error={fieldErrors.fullName}>
         <Input id="fullName" name="fullName" defaultValue={fullName} required maxLength={120} autoComplete="name" />
       </FormField>
-      <FormField
-        label="Matrícula profesional (opcional)"
-        htmlFor="professional_id"
-        error={fieldErrors.professional_id}
-        hint="Solo si sos profesional veterinario/a. Se muestra al validar protocolos o reglas clínicas."
-      >
-        <Input id="professional_id" name="professional_id" defaultValue={professionalId ?? ""} maxLength={60} />
+      <FormField label="Teléfono (opcional)" htmlFor="phone" error={fieldErrors.phone} hint="Visible solo para tu equipo.">
+        <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={phone ?? ""} maxLength={40} autoComplete="tel" />
       </FormField>
       <FormField label="Correo electrónico" htmlFor="email" hint="Es tu usuario de acceso. No se puede cambiar desde aquí.">
         <Input id="email" value={email} readOnly disabled />

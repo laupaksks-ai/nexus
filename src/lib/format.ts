@@ -66,3 +66,11 @@ export function formatRange(from: string, to: string) {
   const d = (s: string) => new Date(`${s}T12:00:00`);
   return `${f.format(d(from))} – ${f.format(d(to))}`;
 }
+
+/** Importe en moneda (por defecto pesos argentinos): "$ 12.500,50". */
+export function formatMoney(value: number | string | null | undefined, currency = "ARS", fractionDigits?: number): string {
+  const n = typeof value === "string" ? Number(value) : value;
+  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
+  const digits = fractionDigits ?? (Number.isInteger(n) ? 0 : 2);
+  return new Intl.NumberFormat(LOCALE, { style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+}

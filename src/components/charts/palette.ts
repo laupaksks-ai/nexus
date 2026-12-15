@@ -1,5 +1,5 @@
 /**
- * Paleta categórica para gráficos (superficie oscura de VETGUARD, #0d1520).
+ * Paleta categórica para gráficos (superficie negra de NEXUS REPAIR).
  * Validada con el validador de dataviz: banda de luminosidad, croma, separación
  * para daltonismo (ΔE ≥ 12.8) y visión normal, y contraste ≥ 3:1 — todo PASS.
  * Orden fijo, nunca ciclado. Máximo 3 series por gráfico.

@@ -3,43 +3,65 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { can, ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from "@/lib/auth/permissions";
-import { requireOrg } from "@/lib/auth/session";
+import { can, isRole, ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_RANK, ROLES, type Role } from "@/lib/auth/permissions";
+import { requireTenant } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
-import { InviteMemberDialog, RemoveMemberButton, RevokeInvitationButton, RoleSelect } from "@/modules/settings/members";
+import { InviteMemberDialog, MemberStatusButton, RemoveMemberButton, RevokeInvitationButton, RoleSelect } from "@/modules/settings/members";
 
-export const metadata: Metadata = { title: "Equipo" };
+export const metadata: Metadata = { title: "Empleados y permisos" };
+
+interface MemberRow {
+  user_id: string;
+  status: "active" | "disabled";
+  created_at: string;
+  roles: { key: string };
+}
 
 export default async function MembersPage() {
-  const ctx = await requireOrg();
-  const { supabase, org, role, user } = ctx;
-  const canInvite = can(role, "members:manage");
+  const ctx = await requireTenant();
+  const { supabase, tenant, role, user, access, subscription } = ctx;
   const canManage = can(role, "members:manage");
 
   const [{ data: members, error }, invitationsRes] = await Promise.all([
-    supabase.from("memberships").select("user_id, role, created_at").eq("org_id", org.id).order("created_at"),
-    canInvite
-      ? supabase.from("invitations").select("id, email, role, expires_at, created_at").eq("org_id", org.id).is("accepted_at", null).order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as { id: string; email: string; role: Role; expires_at: string; created_at: string }[] }),
+    supabase.from("tenant_members").select("user_id, status, created_at, roles!inner(key)").eq("tenant_id", tenant.id).order("created_at"),
+    canManage
+      ? supabase
+          .from("invitations")
+          .select("id, email, expires_at, created_at, roles!inner(key)")
+          .eq("tenant_id", tenant.id)
+          .is("accepted_at", null)
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] as { id: string; email: string; expires_at: string; created_at: string; roles: { key: string } }[] }),
   ]);
   if (error) throw error;
-  const ids = (members ?? []).map((m) => m.user_id);
+  const rows = (members ?? []) as unknown as MemberRow[];
+  const ids = rows.map((m) => m.user_id);
   const { data: profiles } = ids.length ? await supabase.from("profiles").select("id, email, full_name").in("id", ids) : { data: [] };
   const byId = new Map((profiles ?? []).map((p) => [p.id, p]));
-  const invitations = invitationsRes.data ?? [];
+  const invitations = (invitationsRes.data ?? []) as unknown as { id: string; email: string; expires_at: string; roles: { key: string } }[];
   const now = new Date().toISOString();
+
+  const maxUsers = subscription?.limits.max_users ?? null;
+  const used = rows.filter((m) => m.status === "active").length + invitations.filter((i) => i.expires_at > now).length;
+  const inviteDisabled =
+    access !== "full"
+      ? "Tu suscripción no está vigente."
+      : maxUsers !== null && used >= maxUsers
+        ? `Tu plan admite hasta ${maxUsers} usuarios (incluye invitaciones pendientes).`
+        : undefined;
 
   return (
     <div className="grid gap-4">
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Miembros</CardTitle>
+            <CardTitle>Empleados</CardTitle>
             <CardDescription>
-              {(members ?? []).length} persona{(members ?? []).length === 1 ? "" : "s"} con acceso a la organización.
+              {rows.length} persona{rows.length === 1 ? "" : "s"} con acceso
+              {maxUsers !== null ? ` · plan ${subscription?.planName}: hasta ${maxUsers} usuarios` : ""}.
             </CardDescription>
           </div>
-          {canInvite ? <InviteMemberDialog /> : null}
+          {canManage ? <InviteMemberDialog disabledReason={inviteDisabled} /> : null}
         </CardHeader>
         <CardContent>
           <Table>
@@ -48,21 +70,22 @@ export default async function MembersPage() {
                 <TableHead>Persona</TableHead>
                 <TableHead>Rol</TableHead>
                 <TableHead className="hidden sm:table-cell">Desde</TableHead>
-                <TableHead className="w-12" />
+                <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(members ?? []).map((m) => {
+              {rows.map((m) => {
                 const p = byId.get(m.user_id);
                 const name = p?.full_name || p?.email || "Usuario";
                 const isMe = m.user_id === user.id;
-                const memberRole = m.role as Role;
-                const removable = !isMe && canManage;
+                const memberRole: Role = isRole(m.roles.key) ? m.roles.key : "technician";
+                // Solo se gestiona a quien no tiene más rango que uno (lo vuelve a controlar la base).
+                const manageable = canManage && !isMe && ROLE_RANK[memberRole] <= ROLE_RANK[role];
                 return (
-                  <TableRow key={m.user_id}>
+                  <TableRow key={m.user_id} className={m.status === "disabled" ? "opacity-60" : undefined}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-<Avatar name={name} className="size-8" />
+                        <Avatar name={name} className="size-8" />
                         <div className="min-w-0">
                           <p className="truncate font-medium">
                             {name} {isMe ? <span className="text-xs font-normal text-muted-foreground">(vos)</span> : null}
@@ -72,10 +95,24 @@ export default async function MembersPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      {canManage && !isMe ? <RoleSelect userId={m.user_id} role={memberRole} name={name} /> : <Badge variant={memberRole === "admin" ? "default" : "secondary"}>{ROLE_LABELS[memberRole]}</Badge>}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {manageable && m.status === "active" ? (
+                          <RoleSelect userId={m.user_id} role={memberRole} name={name} canAssignOwner={role === "owner"} />
+                        ) : (
+                          <Badge variant={memberRole === "owner" ? "default" : "secondary"}>{ROLE_LABELS[memberRole]}</Badge>
+                        )}
+                        {m.status === "disabled" ? <Badge variant="outline">Desactivado</Badge> : null}
+                      </div>
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground sm:table-cell">{formatDate(m.created_at)}</TableCell>
-                    <TableCell>{removable ? <RemoveMemberButton userId={m.user_id} name={name} /> : null}</TableCell>
+                    <TableCell>
+                      {manageable ? (
+                        <div className="flex justify-end">
+                          <MemberStatusButton userId={m.user_id} name={name} status={m.status} />
+                          <RemoveMemberButton userId={m.user_id} name={name} />
+                        </div>
+                      ) : null}
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -84,7 +121,7 @@ export default async function MembersPage() {
         </CardContent>
       </Card>
 
-      {canInvite ? (
+      {canManage ? (
         <Card>
           <CardHeader>
             <div>
@@ -102,7 +139,8 @@ export default async function MembersPage() {
                     <div className="min-w-0">
                       <p className="truncate">{i.email}</p>
                       <p className="text-xs text-muted-foreground">
-                        {ROLE_LABELS[i.role as Role]} · {i.expires_at < now ? <span className="text-destructive">vencida</span> : `vence ${formatDate(i.expires_at)}`}
+                        {isRole(i.roles.key) ? ROLE_LABELS[i.roles.key] : i.roles.key} ·{" "}
+                        {i.expires_at < now ? <span className="text-destructive">vencida</span> : `vence ${formatDate(i.expires_at)}`}
                       </p>
                     </div>
                     <RevokeInvitationButton id={i.id} email={i.email} />
@@ -116,23 +154,20 @@ export default async function MembersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Permisos por rol</CardTitle>
+          <div>
+            <CardTitle>Permisos por rol</CardTitle>
+            <CardDescription>Se aplican en el servidor y en la base de datos: ocultar un botón nunca es la única protección.</CardDescription>
+          </div>
         </CardHeader>
-        <CardContent className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-          {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
-            <RoleInfo key={r} title={ROLE_LABELS[r]} text={ROLE_DESCRIPTIONS[r]} />
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
+          {ROLES.map((r) => (
+            <div key={r} className="rounded-lg border border-border p-3">
+              <p className="font-medium">{ROLE_LABELS[r]}</p>
+              <p className="mt-1 text-muted-foreground">{ROLE_DESCRIPTIONS[r]}</p>
+            </div>
           ))}
         </CardContent>
       </Card>
-    </div>
-  );
-}
-
-function RoleInfo({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="rounded-lg border border-border p-3">
-      <p className="font-medium">{title}</p>
-      <p className="mt-1 text-muted-foreground">{text}</p>
     </div>
   );
 }

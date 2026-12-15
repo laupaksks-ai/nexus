@@ -5,9 +5,9 @@ import { Toaster as Sonner } from "sonner";
 /** Íconos que se dibujan al aparecer: confirman la acción sin distraer. */
 function DrawIcon({ tone, d }: { tone: string; d: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={`vg-toast-icon size-5 ${tone}`} aria-hidden>
-      <circle cx="12" cy="12" r="10" className="vg-toast-ring" fill="none" stroke="currentColor" strokeWidth="1.8" pathLength={1} />
-      <path d={d} className="vg-toast-mark" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
+    <svg viewBox="0 0 24 24" className={`nx-toast-icon size-5 ${tone}`} aria-hidden>
+      <circle cx="12" cy="12" r="10" className="nx-toast-ring" fill="none" stroke="currentColor" strokeWidth="1.8" pathLength={1} />
+      <path d={d} className="nx-toast-mark" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
     </svg>
   );
 }

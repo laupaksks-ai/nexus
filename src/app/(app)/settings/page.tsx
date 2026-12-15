@@ -2,28 +2,38 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { can, ROLE_LABELS } from "@/lib/auth/permissions";
-import { requireOrg } from "@/lib/auth/session";
+import { requireTenant } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
-import { DeleteOrganizationButton, LeaveOrganizationButton } from "@/modules/settings/danger-zone";
-import { OrganizationForm } from "@/modules/settings/organization-form";
+import { DeleteTenantButton, LeaveTenantButton } from "@/modules/settings/danger-zone";
+import { TenantForm } from "@/modules/settings/tenant-form";
+import type { Tenant } from "@/types/domain";
 
-export const metadata: Metadata = { title: "Configuración" };
+export const metadata: Metadata = { title: "Configuración del negocio" };
 
-export default async function OrganizationSettingsPage() {
-  const ctx = await requireOrg();
-  const { org, role } = ctx;
+export default async function TenantSettingsPage() {
+  const ctx = await requireTenant();
+  const { supabase, role } = ctx;
+  const { data, error } = await supabase
+    .from("tenants")
+    .select("id, name, slug, legal_name, tax_id, phone, email, address, city, province, country, currency, timezone, order_prefix, receipt_terms, is_demo, status, created_at")
+    .eq("id", ctx.tenant.id)
+    .single();
+  if (error) throw error;
+  const tenant = data as Tenant;
+  const editable = can(role, "settings:manage") && ctx.access === "full";
+
   return (
     <div className="grid gap-4 xl:grid-cols-3">
       <Card className="xl:col-span-2">
         <CardHeader>
           <div>
-            <CardTitle>Datos de la organización</CardTitle>
-            <CardDescription>Información general usada en los encabezados de informes PDF y en el panel.</CardDescription>
+            <CardTitle>Datos del negocio</CardTitle>
+            <CardDescription>Aparecen en los comprobantes de recepción y entrega, y en el portal del cliente.</CardDescription>
           </div>
-          {org.is_demo ? <Badge variant="warning">Demostración</Badge> : null}
+          {tenant.is_demo ? <Badge variant="warning">Demostración</Badge> : null}
         </CardHeader>
         <CardContent>
-          <OrganizationForm org={org} readOnly={!can(role, "organization:update")} />
+          <TenantForm tenant={tenant} readOnly={!editable} />
         </CardContent>
       </Card>
 
@@ -33,11 +43,10 @@ export default async function OrganizationSettingsPage() {
             <CardTitle>Resumen</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-2 text-sm">
-            <Row label="Identificador" value={<code className="font-mono text-xs">{org.slug}</code>} />
+            <Row label="Identificador" value={<code className="font-mono text-xs">{tenant.slug}</code>} />
             <Row label="Tu rol" value={ROLE_LABELS[role]} />
-            <Row label="Tipo" value={org.kind ?? "—"} />
-            <Row label="Región" value={org.region ?? "—"} />
-            <Row label="Creada" value={formatDate(org.created_at)} />
+            <Row label="Moneda" value={tenant.currency} />
+            <Row label="Alta" value={formatDate(tenant.created_at)} />
           </CardContent>
         </Card>
 
@@ -49,11 +58,11 @@ export default async function OrganizationSettingsPage() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            <LeaveOrganizationButton orgName={org.name} />
-            {can(role, "organization:delete") ? <DeleteOrganizationButton orgName={org.name} /> : null}
-            {role === "admin" ? (
+            {role !== "owner" ? <LeaveTenantButton tenantName={tenant.name} /> : null}
+            {can(role, "billing:manage") ? <DeleteTenantButton tenantName={tenant.name} /> : null}
+            {role === "owner" ? (
               <p className="w-full text-xs text-muted-foreground">
-                Si sos el único administrador, primero asigná el rol de administrador a otro miembro desde “Equipo”.
+                Para dejar el negocio, primero asigná el rol de propietario a otra persona desde “Empleados”.
               </p>
             ) : null}
           </CardContent>

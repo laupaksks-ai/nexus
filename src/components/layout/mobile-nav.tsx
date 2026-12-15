@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { Logo } from "@/components/brand/logo";
 
-export function MobileNav({ header, alertCount }: { header: ReactNode; alertCount: number }) {
+export function MobileNav({ header, allowed }: { header: ReactNode; allowed: string[] }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -21,7 +21,7 @@ export function MobileNav({ header, alertCount }: { header: ReactNode; alertCoun
           <Logo />
         </SheetTitle>
         {header}
-        <SidebarNav onNavigate={() => setOpen(false)} alertCount={alertCount} />
+        <SidebarNav allowed={allowed} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );
