@@ -12,6 +12,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PERMISSIONS } from "@/lib/auth/permissions";
+import { REPAIR_STATUSES, transitionAllowed } from "@/modules/repairs/status";
 import { normalizePhone } from "@/lib/phone";
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL;
@@ -563,6 +564,119 @@ d("NEXUS REPAIR — base de datos", () => {
       await as(recep, async (c) => c.query("update public.customers set marketing_consent = true where id = $1", [customerA]));
       const r = await db.query("select marketing_consent_at from public.customers where id = $1", [customerA]);
       expect(r.rows[0].marketing_consent_at).not.toBeNull();
+    });
+  });
+
+  // ── Fase 2: búsquedas, firma y panel ─────────────────────────────────────
+  describe("fase 2", () => {
+    it("busca clientes por nombre sin acentos y por teléfono en otro formato, solo en el propio negocio", async () => {
+      const byName = await as(tech, async (c) => c.query("select id, total_count from public.search_customers($1, 'JUANA PEREZ')", [tenantA]));
+      expect(byName.rows.map((r) => r.id)).toContain(customerA);
+      const byPhone = await as(tech, async (c) => c.query("select id from public.search_customers($1, '0351 15 555-1234')", [tenantA]));
+      expect(byPhone.rows.map((r) => r.id)).toContain(customerA);
+      const cross = await as(outsider, async (c) => c.query("select count(*)::int n from public.search_customers($1, 'Juana')", [tenantA]));
+      expect(cross.rows[0].n).toBe(0);
+    });
+
+    it("busca órdenes por número, equipo e IMEI y filtra abiertas", async () => {
+      const order = await newOrder(recep, tenantA, customerA);
+      const num = (await db.query("select order_number from public.repair_orders where id = $1", [order])).rows[0].order_number as string;
+      for (const q of [num.toLowerCase(), "samsung a52", "1234567890"]) {
+        const r = await as(tech, async (c) => c.query("select id from public.search_repair_orders($1, $2, 'open')", [tenantA, q]));
+        expect(r.rows.map((x) => x.id), q).toContain(order);
+      }
+      const cross = await as(outsider, async (c) => c.query("select count(*)::int n from public.search_repair_orders($1, null)", [tenantA]));
+      expect(cross.rows[0].n).toBe(0);
+    });
+
+    it("la firma solo acepta rutas de la propia orden y marca la aceptación", async () => {
+      const order = await newOrder(recep, tenantA, customerA);
+      const bad = `${tenantB}/repairs/${order}/signature-x.png`;
+      await expect(as(recep, async (c) => c.query("select public.set_repair_signature($1, $2)", [order, bad]))).rejects.toThrow(/invalid_reference/);
+      const ok = `${tenantA}/repairs/${order}/signature-1.png`;
+      await as(recep, async (c) => c.query("select public.set_repair_signature($1, $2)", [order, ok]));
+      const r = await db.query("select intake_signature_path, intake_signed_at, customer_accepted_at from public.repair_orders where id = $1", [order]);
+      expect(r.rows[0].intake_signature_path).toBe(ok);
+      expect(r.rows[0].customer_accepted_at).not.toBeNull();
+      await expect(as(outsider, async (c) => c.query("select public.set_repair_signature($1, $2)", [order, ok]))).rejects.toThrow(/forbidden/);
+      // Columna no editable directamente
+      await expect(as(recep, async (c) => c.query("update public.repair_orders set intake_signature_path = 'x' where id = $1", [order]))).rejects.toThrow(/permission denied/);
+    });
+
+    it("las fotos solo pueden apuntar a la carpeta de su orden", async () => {
+      const order = await newOrder(recep, tenantA, customerA);
+      await expect(
+        as(tech, async (c) => c.query("insert into public.repair_photos (tenant_id, repair_order_id, storage_path) values ($1, $2, $3)", [tenantA, order, `${tenantB}/repairs/${order}/a.jpg`])),
+      ).rejects.toThrow(/repair_photos_path_scope/);
+      await as(tech, async (c) => c.query("insert into public.repair_photos (tenant_id, repair_order_id, storage_path) values ($1, $2, $3)", [tenantA, order, `${tenantA}/repairs/${order}/a.jpg`]));
+    });
+
+    it("el panel oculta el dinero a quien no tiene finanzas y rechaza otro negocio", async () => {
+      const techView = await one<{ s: Record<string, unknown> }>(tech, "select public.dashboard_summary($1) s", [tenantA]);
+      expect(Number(techView.s.open)).toBeGreaterThan(0);
+      expect(techView.s.finance).toBeNull();
+      const ownerView = await one<{ s: { finance: Record<string, unknown> } }>(owner, "select public.dashboard_summary($1) s", [tenantA]);
+      expect(ownerView.s.finance).toHaveProperty("collected_today");
+      expect(ownerView.s.finance).toHaveProperty("estimated_profit");
+      await expect(as(outsider, async (c) => c.query("select public.dashboard_summary($1)", [tenantA]))).rejects.toThrow(/forbidden/);
+    });
+
+    it("filtra órdenes atrasadas: fecha prometida vencida y todavía sin terminar", async () => {
+      const late = await newOrder(recep, tenantA, customerA, { estimated_delivery_at: new Date(Date.now() - 86_400_000).toISOString() });
+      const onTime = await newOrder(recep, tenantA, customerA, { estimated_delivery_at: new Date(Date.now() + 86_400_000).toISOString() });
+      const ids = (await as(tech, async (c) => c.query("select id from public.search_repair_orders($1, null, 'overdue', null, 100)", [tenantA]))).rows.map((r) => r.id);
+      expect(ids).toContain(late);
+      expect(ids).not.toContain(onTime);
+    });
+
+    it("las transiciones de estado de la interfaz coinciden con las de la base", async () => {
+      const { rows } = await db.query(
+        "select f, t, public.repair_transition_allowed(f, t) ok from unnest($1::text[]) f cross join unnest($1::text[]) t",
+        [REPAIR_STATUSES],
+      );
+      expect(rows).toHaveLength(REPAIR_STATUSES.length ** 2);
+      for (const r of rows) expect(transitionAllowed(r.f, r.t), `${r.f} → ${r.t}`).toBe(r.ok);
+    });
+
+    it("solo hay una política de garantía por defecto y solo la cambia quien administra", async () => {
+      const id = (await one<{ id: string }>(owner, "insert into public.warranty_policies (tenant_id, name, days) values ($1, 'Garantía extendida', 90) returning id", [tenantA])).id;
+      await expect(as(tech, async (c) => c.query("select public.set_default_warranty_policy($1)", [id]))).rejects.toThrow(/forbidden/);
+      await expect(as(outsider, async (c) => c.query("select public.set_default_warranty_policy($1)", [id]))).rejects.toThrow(/forbidden/);
+      await as(owner, async (c) => c.query("select public.set_default_warranty_policy($1)", [id]));
+      const r = await db.query("select id from public.warranty_policies where tenant_id = $1 and is_default", [tenantA]);
+      expect(r.rows.map((x) => x.id)).toEqual([id]);
+      // La próxima orden toma la nueva política
+      const order = await newOrder(recep, tenantA, customerA);
+      expect((await db.query("select warranty_days from public.repair_orders where id = $1", [order])).rows[0].warranty_days).toBe(90);
+    });
+
+    it("marca stock bajo de forma derivada (no editable)", async () => {
+      const id = (await one<{ id: string }>(owner, "insert into public.products (tenant_id, name, min_stock) values ($1, 'Flex de prueba', 2) returning id", [tenantA])).id;
+      expect((await db.query("select low_stock from public.products where id = $1", [id])).rows[0].low_stock).toBe(true);
+      await as(owner, async (c) => c.query("select public.adjust_stock($1, 5, 'Compra inicial', 100)", [id]));
+      expect((await db.query("select low_stock from public.products where id = $1", [id])).rows[0].low_stock).toBe(false);
+      await expect(as(owner, async (c) => c.query("update public.products set low_stock = true where id = $1", [id]))).rejects.toThrow();
+    });
+
+    it("los datos de demostración se cargan con las reglas reales y quedan marcados como demo", async () => {
+      const email = "demo-owner@nexus.test";
+      await createUser(email);
+      const sql = readFileSync(path.join(root, "supabase/seed-demo.sql"), "utf8").replace("reemplazar@ejemplo.com", email);
+      await db.query(sql);
+      await db.query("select set_config('request.jwt.claims', '', false)");
+      const t = (await db.query("select t.id, t.is_demo from public.tenants t join auth.users u on u.id = t.created_by where u.email = $1", [email])).rows;
+      expect(t).toHaveLength(1);
+      expect(t[0].is_demo).toBe(true);
+      const counts = (
+        await db.query(
+          `select (select count(*) from public.repair_orders where tenant_id = $1)::int orders,
+                  (select count(*) from public.warranties where tenant_id = $1)::int warranties,
+                  (select count(*) from public.stock_movements where tenant_id = $1)::int movements`,
+          [t[0].id],
+        )
+      ).rows[0];
+      expect(counts).toEqual({ orders: 6, warranties: 1, movements: expect.any(Number) });
+      expect(counts.movements).toBeGreaterThan(5);
     });
   });
 });

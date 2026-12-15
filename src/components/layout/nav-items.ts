@@ -1,4 +1,4 @@
-import { LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
+import { Boxes, LayoutDashboard, Plus, Settings, ShieldCheck, Users, UsersRound, Wrench, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/lib/auth/permissions";
 
 export interface NavItem {
@@ -16,7 +16,13 @@ export interface NavItem {
 export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Operación",
-    items: [{ href: "/dashboard", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:read" }],
+    items: [
+      { href: "/dashboard", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:read" },
+      { href: "/repairs", label: "Reparaciones", icon: Wrench, permission: "repairs:read" },
+      { href: "/customers", label: "Clientes", icon: UsersRound, permission: "customers:read" },
+      { href: "/inventory", label: "Inventario", icon: Boxes, permission: "inventory:read" },
+      { href: "/warranties", label: "Garantías", icon: ShieldCheck, permission: "warranties:read" },
+    ],
   },
   {
     label: "Administración",
@@ -30,11 +36,14 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 /** Accesos de la barra inferior en el celular (máximo 5). */
 export const BOTTOM_NAV: (NavItem & { primary?: boolean })[] = [
   { href: "/dashboard", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:read" },
-  { href: "/settings/members", label: "Equipo", icon: Users, permission: "dashboard:read" },
-  { href: "/settings", label: "Ajustes", icon: Settings, permission: "dashboard:read" },
+  { href: "/repairs", label: "Taller", icon: Wrench, permission: "repairs:read" },
+  { href: "/repairs/new", label: "Recibir", icon: Plus, permission: "repairs:write", primary: true },
+  { href: "/customers", label: "Clientes", icon: UsersRound, permission: "customers:read" },
+  { href: "/inventory", label: "Stock", icon: Boxes, permission: "inventory:read" },
 ];
 
 export function isActive(pathname: string, href: string) {
   if (href === "/settings") return pathname === "/settings" || (pathname.startsWith("/settings/") && !pathname.startsWith("/settings/members"));
+  if (href === "/repairs") return pathname === "/repairs" || (pathname.startsWith("/repairs/") && pathname !== "/repairs/new");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

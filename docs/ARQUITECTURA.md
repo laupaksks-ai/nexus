@@ -200,4 +200,36 @@ docs/                       arquitectura, integraciones, despliegue
 
 - El esquema no se probó contra un proyecto de Supabase real; solo contra Postgres 16 con el shim `tests/db/supabase-shim.sql`. Antes de producción hay que aplicar `instalar-todo.sql` en un proyecto nuevo y recorrer el flujo de alta, invitación y cambio de rol.
 - El flujo de la interfaz no tiene tests E2E (Fase 7).
-- Faltan los datos de demostración (`supabase/seed-demo.sql`). Se crean en la Fase 2 junto con las pantallas que los muestran, separados de las migraciones de producción.
+- ~~Faltan los datos de demostración (`supabase/seed-demo.sql`). Se crean en la Fase 2 junto con las pantallas que los muestran, separados de las migraciones de producción.~~ Hecho en la Fase 2.
+
+### Fase 2 — Operación: terminada en código y tests (2026-12-15)
+
+**Qué se construyó:**
+
+- Migración `20261216000005_phase2.sql`:
+  - Firma de recepción (`set_repair_signature`, ruta limitada a la carpeta de la orden).
+  - Fotos limitadas a `negocio/repairs/orden/` por CHECK.
+  - Columna derivada `products.low_stock`.
+  - Búsquedas `search_customers` y `search_repair_orders` (invoker: RLS aplica). Esta última filtra en curso, atrasadas, por estado o por técnico.
+  - `set_default_warranty_policy` y `dashboard_summary`. El panel devuelve el dinero solo con `finance:read` y usa la zona horaria del negocio.
+- Tipos de la base generados desde el esquema (`npm run db:types`) y clientes de Supabase tipados con `Database`.
+- Pantallas de Clientes, Reparaciones (fotos, firma, repuestos, pagos, comprobante PDF), Inventario y Garantías. Panel de inicio con métricas reales. Navegación con los módulos nuevos.
+- `supabase/seed-demo.sql`: negocio de demostración (`is_demo = true`), fuera de las migraciones y de `instalar-todo.sql`. Usa las mismas funciones que la app.
+
+**Verificado:**
+
+- `npm run typecheck`, `npm run lint` y `npm run build` sin errores.
+- 78 tests en verde: 36 unitarios y 42 de base de datos (las 5 migraciones en una base nueva, más los de esta fase, incluida la paridad de transiciones de estado SQL/TS y la carga de la semilla demo).
+- `instalar-todo.sql` regenerado y aplicado en una base nueva; la semilla demo corre sobre él.
+
+**Decisiones:**
+
+- Las reglas de negocio siguen en la base: las acciones del servidor validan con Zod y llaman funciones transaccionales; la interfaz no recalcula stock ni saldos.
+- El IMEI se guarda completo (lo necesita la búsqueda) pero se muestra enmascarado; la lista de equipos que llega al navegador solo trae los últimos 4 dígitos.
+- Las imágenes se comprimen en el navegador (1600 px, JPEG) y el servidor verifica el tipo real por los primeros bytes. Límite de 3,5 MB por foto.
+
+**Falta, y no se declara terminado:**
+
+- La interfaz no se probó contra un Supabase real: en este entorno no se pudo levantar PostgREST/Storage. Las consultas están tipadas contra el esquema generado y las funciones SQL tienen tests, pero falta recorrer en un proyecto real: alta de orden, fotos, firma, pagos, entrega, comprobante y garantías.
+- Pantalla de compras a proveedor: la función `register_purchase` existe y tiene tests; su interfaz se hace con Finanzas (Fase 3).
+- Sin tests E2E de la interfaz (Fase 7).

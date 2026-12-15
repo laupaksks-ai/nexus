@@ -76,6 +76,9 @@ const DB_MESSAGES: Record<string, string> = {
   categories_tenant_id_name_key: "Ya existe una categoría con ese nombre.",
   suppliers_tenant_id_name_key: "Ya existe un proveedor con ese nombre.",
   tenants_slug_key: "Ese identificador ya está en uso.",
+  repair_photos_path_scope: "El archivo no corresponde a esta orden.",
+  warranty_policies_tenant_id_name_key: "Ya existe una política de garantía con ese nombre.",
+  customers_not_self_referred: "Un cliente no puede referirse a sí mismo.",
 };
 
 interface PgLikeError {

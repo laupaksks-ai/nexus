@@ -30,11 +30,11 @@ export const metadata: Metadata = {
  * esta versión: no se promete lo que no existe.
  */
 const MODULES = [
-  { icon: ClipboardList, title: "Reparaciones", text: "Órdenes con número único, estados, historial, repuestos usados y comprobantes de recepción y entrega.", soon: true },
-  { icon: Users, title: "Clientes", text: "Historial por cliente, deudas, preferencias de contacto, consentimiento y detección de duplicados.", soon: true },
-  { icon: Package, title: "Inventario", text: "Repuestos con stock mínimo, costo promedio, compras y descuento automático al usarlos en una reparación.", soon: true },
+  { icon: ClipboardList, title: "Reparaciones", text: "Órdenes con número único, estados, historial, fotos, firma del cliente, repuestos, pagos y comprobante en PDF.", soon: false },
+  { icon: Users, title: "Clientes", text: "Historial por cliente, deudas, preferencias de contacto, consentimiento y detección de duplicados.", soon: false },
+  { icon: Package, title: "Inventario", text: "Repuestos con stock mínimo, costo promedio, movimientos auditados y descuento automático al usarlos en una reparación.", soon: false },
   { icon: Wallet, title: "Finanzas y caja", text: "Pagos parciales, egresos, cierres de caja y ganancia real: facturación, costos y caja, cada uno por separado.", soon: true },
-  { icon: BadgeCheck, title: "Garantías", text: "Políticas por tipo de servicio, vencimientos y reclamos asociados a cada reparación.", soon: true },
+  { icon: BadgeCheck, title: "Garantías", text: "Políticas por tipo de servicio, vencimientos y reclamos asociados a cada reparación.", soon: false },
   { icon: Globe, title: "Portal del cliente", text: "Seguimiento de la reparación con un enlace seguro y con vencimiento, sin exponer datos internos.", soon: true },
   { icon: MessageCircle, title: "WhatsApp", text: "Avisos de recepción, presupuesto y equipo listo con plantillas aprobadas, solo con consentimiento.", soon: true },
   { icon: Workflow, title: "Automatizaciones", text: "Reglas por evento con cola, reintentos y registro de errores.", soon: true },

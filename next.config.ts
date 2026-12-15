@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     // Volver a una pantalla vista hace menos de 30 s es instantáneo (sin esperar
     // al servidor). Guardar cualquier cambio invalida esta caché.
     staleTimes: { dynamic: 30 },
+    // Fotos de reparaciones: se comprimen en el navegador (≤ 1600 px, JPEG); el límite de
+    // Vercel para el cuerpo de una petición es 4,5 MB.
+    serverActions: { bodySizeLimit: "4mb" },
   },
   async headers() {
     return [

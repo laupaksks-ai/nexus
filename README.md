@@ -2,7 +2,7 @@
 
 SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes, inventario, finanzas, garantías, automatizaciones, WhatsApp, portal del cliente y Nexus AI. Cada negocio (tenant) tiene su propio panel. NEXUS tiene un panel central de Super Admin.
 
-> Estado: **Fase 1 (Fundación) terminada.** La base de datos ya incluye operaciones y finanzas completas, con tests. La interfaz por ahora cubre la cuenta, el negocio, el equipo, la suscripción y la auditoría. Los módulos de operación llegan en la Fase 2. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+> Estado: **Fase 2 (Operación) terminada en código y tests; falta probarla contra un proyecto de Supabase real.** La interfaz ya cubre reparaciones, clientes, inventario, garantías y un panel con métricas reales, además de la cuenta, el equipo, la suscripción y la auditoría. Las pantallas de finanzas llegan en la Fase 3. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 
 ---
 
@@ -31,6 +31,11 @@ SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes
 - Equipo con invitaciones por enlace (el token solo se guarda como hash, vence a los 7 días), cambio de rol, suspensión y baja. Respeta el límite de usuarios del plan.
 - Suscripción: estado real, días restantes, límites del plan y aviso de solo lectura al vencer. **El cobro con Mercado Pago todavía no está habilitado**, y la pantalla lo dice.
 - Auditoría: registro de cambios con qué cambió, quién y cuándo.
+- **Panel de inicio** con métricas reales del negocio: órdenes en curso por estado, listas para retirar, atrasadas, stock bajo, garantías por vencer y reclamos. Cobrado del día y del mes, facturación y saldo a cobrar solo para quien tiene permiso de finanzas.
+- **Reparaciones:** alta con cliente nuevo o existente y equipo, búsqueda por número, cliente, teléfono, modelo o IMEI, filtros (en curso, listas, atrasadas, por técnico). Detalle con cambio de estado según las reglas, edición, repuestos de stock o externos, pagos parciales y anulación con motivo, fotos (comprimidas en el navegador, guardadas en Storage privado), firma del cliente y comprobante de recepción en PDF. La entrega exige saldo cero o la autorización de deuda.
+- **Clientes:** listado con búsqueda sin acentos y por teléfono en cualquier formato, segmentos, aviso de duplicados al cargar, ficha con equipos, historial, facturado y deuda, enlace de WhatsApp, archivo y baja. El IMEI se muestra enmascarado.
+- **Inventario:** productos con stock mínimo y aviso de stock bajo, ajustes con motivo, movimientos inmutables enlazados a la orden, categorías y proveedores.
+- **Garantías:** vigentes, por vencer, con reclamo, vencidas y anuladas; reclamos con resolución; políticas configurables con una por defecto.
 - Diseño negro/rojo responsive para celular, tablet y escritorio, con navegación inferior en móviles.
 
 **Base de datos (probada con tests sobre Postgres real):**
@@ -81,15 +86,19 @@ npm run lint        # ESLint
 npm test            # tests unitarios
 npm run test:db     # tests de base de datos (requiere TEST_DATABASE_URL)
 npm run build       # compilación de producción
+npm run db:types    # regenera src/types/database.ts desde la base (requiere TEST_DATABASE_URL)
+npm run sql:bundle  # regenera supabase/instalar-todo.sql desde las migraciones
 ```
+
+Los tipos de `src/types/database.ts` se generan del esquema real: después de cambiar una migración, corré `npm run db:types` para que TypeScript detecte columnas o funciones que ya no existen.
 
 ## Configurar Supabase
 
 1. Creá un proyecto **nuevo** en [supabase.com](https://supabase.com), dedicado a NEXUS. No lo instales sobre una base que ya tenga tablas `profiles` o `audit_logs`. Copiá la **Project URL** y la **anon public key** (*Project Settings → API*) a `.env.local`.
 2. Aplicá el esquema con una de estas opciones:
    - **CLI:** `supabase link --project-ref <ref>` y después `supabase db push`.
-   - **SQL Editor:** pegá `supabase/instalar-todo.sql`, que contiene las 4 migraciones en orden.
-3. Verificá en *Storage* que exista el bucket **`nexus`** y que sea **privado**.
+   - **SQL Editor:** pegá `supabase/instalar-todo.sql`, que contiene las 5 migraciones en orden.
+3. Verificá en *Storage* que exista el bucket **`nexus`** y que sea **privado**. Las fotos y firmas de las reparaciones se guardan ahí y se muestran con enlaces firmados que vencen.
 4. En *Authentication → URL Configuration*:
    - **Site URL:** la URL pública de la app.
    - **Redirect URLs:** `https://<tu-dominio>/auth/callback` y `http://localhost:3000/auth/callback`.
@@ -97,20 +106,22 @@ npm run build       # compilación de producción
 6. (Opcional) Para dar acceso de Super Admin de plataforma, ejecutá en el SQL Editor:
    `insert into public.platform_admins (user_id) select id from auth.users where email = '<tu-correo>';`
 7. Los precios de los planes vienen en 0 ("sin configurar"). Se cargan desde el panel de Super Admin (Fase 6) o editando `subscription_plans`.
+8. (Opcional, **nunca en producción**) Datos de demostración: en un proyecto aparte, registrate con un usuario, editá el correo al principio de `supabase/seed-demo.sql` y ejecutalo. Crea un negocio marcado como demo (`tenants.is_demo`) con clientes, productos y órdenes en distintos estados, usando las mismas funciones que la app.
 
 ## Variables de entorno
 
-Están documentadas en [`.env.example`](.env.example). Para la Fase 1 solo son obligatorias `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `NEXT_PUBLIC_APP_URL`. Las claves de Anthropic, WhatsApp y Mercado Pago son solo del servidor y se usan en fases posteriores. Ninguna integración aparece como conectada si falta su clave.
+Están documentadas en [`.env.example`](.env.example). Hoy solo son obligatorias `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `NEXT_PUBLIC_APP_URL`. Las claves de Anthropic, WhatsApp y Mercado Pago son solo del servidor y se usan en fases posteriores. Ninguna integración aparece como conectada si falta su clave.
 
 ## Tests
 
-- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV y mensajes de error.
+- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV, mensajes de error, fechas en la zona del negocio, IMEI, transiciones de estado y el comprobante PDF.
 - `tests/db`: aplica todas las migraciones en una base descartable y prueba lo siguiente:
   - Acceso entre negocios (lectura, escritura y funciones con IDs de otro negocio), acceso anónimo, permisos por rol y escalada de roles.
   - Columnas protegidas.
   - Reparaciones, entregas con deuda, garantías, stock, compras, pagos parciales, ganancia, caja y ventas.
   - Prueba vencida, límite de usuarios, invitaciones y duplicados.
-  - Paridad entre el SQL y TypeScript.
+  - Paridad entre el SQL y TypeScript (permisos, teléfonos y transiciones de estado).
+  - Fase 2: búsquedas de clientes y órdenes sin fugas entre negocios, filtro de atrasadas, rutas de firma y fotos limitadas a su orden, panel sin dinero para quien no tiene finanzas, política de garantía por defecto, stock bajo derivado y carga de los datos de demostración.
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
@@ -124,7 +135,7 @@ En Vercel: importá el repositorio y cargá las variables de `.env.example` en *
 
 | Fase | Pendiente |
 | --- | --- |
-| 2 — Operación | Pantallas de Clientes, Reparaciones (estados, fotos, repuestos, comprobante PDF y firma), Inventario y Garantías. Dashboard con métricas reales. Datos de demostración separados (`supabase/seed-demo.sql`). |
+| 2 — Operación | Probar las pantallas contra un proyecto de Supabase real (Storage incluido). Pantalla de compras a proveedor (la función ya existe; pasa a la Fase 3). |
 | 3 — Finanzas | Pantallas de caja, pagos, gastos, ventas, reportes y exportación. |
 | 4 — Automatizaciones | Cola con reintentos, WhatsApp Cloud API y portal del cliente con enlaces que vencen. |
 | 5 — IA | Nexus AI con herramientas de solo lectura por negocio. |
