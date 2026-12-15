@@ -13,7 +13,8 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { useServerAction } from "@/hooks/use-server-action";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { addRepairPartAction, removeRepairPartAction, searchProductOptionsAction, type ProductOption } from "./actions";
+import { searchProductOptionsAction, type ProductOption } from "@/modules/inventory/actions";
+import { addRepairPartAction, removeRepairPartAction } from "./actions";
 
 export interface PartRow {
   id: string;

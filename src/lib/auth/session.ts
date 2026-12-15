@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { can, isRole, type Permission, type Role } from "@/lib/auth/permissions";
+import { can, canAny, isRole, type Permission, type PermissionSet, type Role } from "@/lib/auth/permissions";
 import { ForbiddenError, SubscriptionInactiveError } from "@/lib/errors";
 import type { Profile, SubscriptionInfo, TenantAccess, TenantSummary } from "@/types/domain";
 
@@ -107,12 +107,12 @@ export const getTenantContext = cache(async (): Promise<TenantContext | null> =>
 });
 
 /** Para páginas: redirige a login / onboarding cuando no hay negocio activo. */
-export async function requireTenant(permission?: Permission): Promise<TenantContext> {
+export async function requireTenant(permission?: PermissionSet): Promise<TenantContext> {
   const session = await getUser();
   if (!session) redirect("/login");
   const ctx = await getTenantContext();
   if (!ctx) redirect("/onboarding");
-  if (permission && !can(ctx.role, permission)) redirect("/dashboard?denied=1");
+  if (permission && !canAny(ctx.role, permission)) redirect("/dashboard?denied=1");
   return ctx;
 }
 

@@ -631,6 +631,10 @@ export type Database = {
           notes: string | null;
           created_by: string | null;
           created_at: string;
+          status: "completed" | "voided";
+          voided_at: string | null;
+          voided_by: string | null;
+          void_reason: string | null;
         };
         Insert: {
           id?: string;
@@ -643,6 +647,10 @@ export type Database = {
           notes?: string | null;
           created_by?: string | null;
           created_at?: string;
+          status?: "completed" | "voided";
+          voided_at?: string | null;
+          voided_by?: string | null;
+          void_reason?: string | null;
         };
         Update: {
           id?: string;
@@ -655,6 +663,10 @@ export type Database = {
           notes?: string | null;
           created_by?: string | null;
           created_at?: string;
+          status?: "completed" | "voided";
+          voided_at?: string | null;
+          voided_by?: string | null;
+          void_reason?: string | null;
         };
         Relationships: [
           { foreignKeyName: "purchases_supplier_id_fkey"; columns: ["supplier_id"]; isOneToOne: false; referencedRelation: "suppliers"; referencedColumns: ["id"] },
@@ -1054,7 +1066,7 @@ export type Database = {
           id: string;
           tenant_id: string;
           product_id: string;
-          kind: "initial" | "purchase" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
+          kind: "initial" | "purchase" | "purchase_return" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
           quantity: number;
           unit_cost: number;
           balance_after: number;
@@ -1068,7 +1080,7 @@ export type Database = {
           id?: string;
           tenant_id: string;
           product_id: string;
-          kind: "initial" | "purchase" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
+          kind: "initial" | "purchase" | "purchase_return" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
           quantity: number;
           unit_cost?: number;
           balance_after: number;
@@ -1082,7 +1094,7 @@ export type Database = {
           id?: string;
           tenant_id?: string;
           product_id?: string;
-          kind?: "initial" | "purchase" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
+          kind?: "initial" | "purchase" | "purchase_return" | "sale" | "sale_return" | "repair_use" | "repair_return" | "adjustment";
           quantity?: number;
           unit_cost?: number;
           balance_after?: number;
@@ -1530,6 +1542,7 @@ export type Database = {
       adjust_stock: { Args: { p_product: string | null; p_quantity: number | null; p_note: string | null; p_unit_cost?: number | null }; Returns: string };
       cancel_repair_order: { Args: { p_order: string | null; p_reason: string | null; p_restock?: boolean | null }; Returns: undefined };
       cash_register_expected: { Args: { p_register: string | null }; Returns: number };
+      cash_register_movements: { Args: { p_register: string | null }; Returns: { id: string | null; kind: string | null; occurred_at: string | null; amount: number | null; description: string | null; repair_order_id: string | null; order_number: string | null; sale_id: string | null; sale_number: string | null; voided_at: string | null }[] };
       change_repair_status: { Args: { p_order: string | null; p_status: string | null; p_note?: string | null; p_allow_debt?: boolean | null }; Returns: undefined };
       close_cash_register: { Args: { p_register: string | null; p_counted: number | null; p_notes?: string | null }; Returns: undefined };
       create_invitation: { Args: { p_tenant: string | null; p_email: string | null; p_role: string | null }; Returns: string };
@@ -1538,6 +1551,8 @@ export type Database = {
       create_tenant: { Args: { p_name: string | null; p_slug: string | null; p_phone?: string | null; p_city?: string | null; p_province?: string | null }; Returns: string };
       dashboard_summary: { Args: { p_tenant: string | null }; Returns: Json };
       delete_repair_order: { Args: { p_order: string | null; p_reason: string | null }; Returns: undefined };
+      finance_breakdown: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: Json };
+      finance_series: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null; p_bucket?: string | null }; Returns: { bucket: string | null; revenue: number | null; materials: number | null; expenses: number | null; profit: number | null; collected: number | null }[] };
       finance_summary: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: Json };
       find_customer_duplicates: { Args: { p_tenant: string | null; p_name: string | null; p_phone: string | null; p_email?: string | null; p_exclude?: string | null }; Returns: { id: string | null; full_name: string | null; phone: string | null; email: string | null; reason: string | null; score: number | null }[] };
       get_invitation: { Args: { p_token: string | null }; Returns: { tenant_name: string | null; role_name: string | null; email: string | null; expires_at: string | null; accepted: boolean | null }[] };
@@ -1550,6 +1565,7 @@ export type Database = {
       my_writable_tenants: { Args: { p_permission: string | null }; Returns: string[] };
       normalize_phone: { Args: { p_phone: string | null }; Returns: string };
       open_cash_register: { Args: { p_tenant: string | null; p_opening_amount: number | null }; Returns: string };
+      payments_totals: { Args: { p_tenant: string | null; p_from: string | null; p_to: string | null }; Returns: { method_id: string | null; method_name: string | null; kind: string | null; amount: number | null; payments: number | null }[] };
       register_payment: { Args: { p_order: string | null; p_amount: number | null; p_method: string | null; p_reference?: string | null; p_notes?: string | null; p_idempotency_key?: string | null }; Returns: string };
       register_purchase: { Args: { p_tenant: string | null; p_supplier: string | null; p_items: Json | null; p_purchased_at?: string | null; p_invoice_ref?: string | null; p_notes?: string | null; p_paid_method?: string | null }; Returns: string };
       remove_repair_part: { Args: { p_part: string | null; p_restock?: boolean | null }; Returns: undefined };
@@ -1562,7 +1578,9 @@ export type Database = {
       set_repair_signature: { Args: { p_order: string | null; p_path: string | null }; Returns: undefined };
       shares_tenant_with: { Args: { p_user: string | null }; Returns: boolean };
       tenant_access: { Args: { p_tenant: string | null }; Returns: string };
+      void_expense: { Args: { p_expense: string | null; p_reason: string | null }; Returns: undefined };
       void_payment: { Args: { p_payment: string | null; p_reason: string | null }; Returns: undefined };
+      void_purchase: { Args: { p_purchase: string | null; p_reason: string | null }; Returns: undefined };
       void_sale: { Args: { p_sale: string | null; p_reason: string | null }; Returns: undefined };
     };
     Enums: { [_ in never]: never };

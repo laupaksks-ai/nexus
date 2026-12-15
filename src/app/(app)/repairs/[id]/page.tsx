@@ -16,6 +16,7 @@ import { maskImei } from "@/modules/customers/schema";
 import { CancelOrderButton, DeleteOrderButton } from "@/modules/repairs/order-danger";
 import { OrderEditForm } from "@/modules/repairs/order-edit-form";
 import { PartsPanel } from "@/modules/repairs/parts-panel";
+import { getActiveMethods, isCashOpen } from "@/modules/finance/queries";
 import { PaymentsPanel } from "@/modules/repairs/payments-panel";
 import { PhotosPanel } from "@/modules/repairs/photos-panel";
 import { SignaturePad } from "@/modules/repairs/signature-pad";
@@ -58,10 +59,11 @@ export default async function RepairPage({ params }: PageProps<"/repairs/[id]">)
           .eq("repair_order_id", id)
           .order("paid_at", { ascending: false })
       : Promise.resolve({ data: [] }),
-    supabase.from("payment_methods").select("id, name, kind").eq("tenant_id", tenant.id).eq("is_active", true).order("sort_order"),
+    getActiveMethods(ctx).then((data) => ({ data })),
     can(role, "warranties:read") ? supabase.from("warranties").select("id, ends_at, status").eq("repair_order_id", id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("tenants").select("receipt_terms").eq("id", tenant.id).single(),
   ]);
+  const cashOpen = seePayments && can(role, "payments:register") ? await isCashOpen(ctx) : false;
 
   // URLs firmadas de corta duración: el bucket es privado.
   const paths = [...(photos.data ?? []).map((p) => p.storage_path), ...(order.intake_signature_path ? [order.intake_signature_path] : [])];
@@ -232,6 +234,7 @@ export default async function RepairPage({ params }: PageProps<"/repairs/[id]">)
                   total={total}
                   paid={order.amount_paid}
                   methods={methods.data ?? []}
+                  cashOpen={cashOpen}
                   canRegister={can(role, "payments:register") && writable && order.status !== "canceled"}
                   canVoid={can(role, "payments:void") && writable}
                   timeZone={tenant.timezone}

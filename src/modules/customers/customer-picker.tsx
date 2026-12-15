@@ -18,6 +18,7 @@ export function CustomerPicker({
   excludeId,
   placeholder = "Buscar por nombre o teléfono…",
   autoFocus,
+  id,
 }: {
   name: string;
   value: { id: string; full_name: string; phone?: string | null } | null;
@@ -25,6 +26,8 @@ export function CustomerPicker({
   excludeId?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** id del campo de búsqueda, para asociarle una etiqueta. */
+  id?: string;
 }) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -73,6 +76,7 @@ export function CustomerPicker({
       <input type="hidden" name={name} value="" />
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
+        id={id}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}

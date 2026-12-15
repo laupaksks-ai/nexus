@@ -1,12 +1,28 @@
-import { Boxes, LayoutDashboard, Plus, Settings, ShieldCheck, Users, UsersRound, Wrench, type LucideIcon } from "lucide-react";
-import type { Permission } from "@/lib/auth/permissions";
+import {
+  BarChart3,
+  Boxes,
+  HandCoins,
+  LayoutDashboard,
+  Plus,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  Users,
+  UsersRound,
+  Vault,
+  Wallet,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import type { PermissionSet } from "@/lib/auth/permissions";
 
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Permiso necesario para ver el acceso (la página lo vuelve a exigir). */
-  permission: Permission;
+  /** Permiso (o cualquiera de varios) para ver el acceso. La página lo vuelve a exigir. */
+  permission: PermissionSet;
 }
 
 /**
@@ -22,6 +38,17 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/customers", label: "Clientes", icon: UsersRound, permission: "customers:read" },
       { href: "/inventory", label: "Inventario", icon: Boxes, permission: "inventory:read" },
       { href: "/warranties", label: "Garantías", icon: ShieldCheck, permission: "warranties:read" },
+    ],
+  },
+  {
+    label: "Finanzas",
+    items: [
+      { href: "/finance/cash", label: "Caja", icon: Vault, permission: ["cash:operate", "finance:read"] },
+      { href: "/finance/sales", label: "Ventas", icon: ShoppingBag, permission: ["payments:register", "finance:read"] },
+      { href: "/finance/payments", label: "Cobros", icon: HandCoins, permission: ["payments:register", "finance:read"] },
+      { href: "/finance/expenses", label: "Gastos", icon: Wallet, permission: ["expenses:write", "finance:read"] },
+      { href: "/inventory/purchases", label: "Compras", icon: Receipt, permission: "inventory:read" },
+      { href: "/finance", label: "Reportes", icon: BarChart3, permission: "reports:read" },
     ],
   },
   {
@@ -44,6 +71,8 @@ export const BOTTOM_NAV: (NavItem & { primary?: boolean })[] = [
 
 export function isActive(pathname: string, href: string) {
   if (href === "/settings") return pathname === "/settings" || (pathname.startsWith("/settings/") && !pathname.startsWith("/settings/members"));
+  if (href === "/finance") return pathname === "/finance";
+  if (href === "/inventory") return pathname === "/inventory" || (pathname.startsWith("/inventory/") && !pathname.startsWith("/inventory/purchases"));
   if (href === "/repairs") return pathname === "/repairs" || (pathname.startsWith("/repairs/") && pathname !== "/repairs/new");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

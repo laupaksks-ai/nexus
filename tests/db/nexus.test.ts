@@ -676,7 +676,154 @@ d("NEXUS REPAIR — base de datos", () => {
         )
       ).rows[0];
       expect(counts).toEqual({ orders: 6, warranties: 1, movements: expect.any(Number) });
+      const fin = (
+        await db.query(
+          `select (select count(*) from public.sales where tenant_id = $1)::int sales,
+                  (select count(*) from public.purchases where tenant_id = $1)::int purchases,
+                  (select count(*) from public.expenses where tenant_id = $1)::int expenses,
+                  (select count(*) from public.cash_registers where tenant_id = $1 and closed_at is null)::int open_cash`,
+          [t[0].id],
+        )
+      ).rows[0];
+      expect(fin).toEqual({ sales: 1, purchases: 1, expenses: 4, open_cash: 1 });
       expect(counts.movements).toBeGreaterThan(5);
+    });
+  });
+
+  describe("fase 3: finanzas", () => {
+    let t3: string;
+    let o3: string; // dueño
+    let r3: string; // recepcionista
+    let a3: string; // contador
+    let cash3: string;
+    let transfer3: string;
+
+    beforeAll(async () => {
+      o3 = await createUser("f3-owner@c.test");
+      r3 = await createUser("f3-recep@c.test");
+      a3 = await createUser("f3-contador@c.test");
+      t3 = (await one<{ id: string }>(o3, "select public.create_tenant('Servicio F3', 'servicio-f3') id")).id;
+      await addMember(t3, r3, "receptionist");
+      await addMember(t3, a3, "accountant");
+      cash3 = await method(t3, "cash");
+      transfer3 = await method(t3, "transfer");
+    });
+
+    it("los egresos se anulan solo por función, con motivo y nunca en una caja cerrada", async () => {
+      const reg = (await one<{ id: string }>(o3, "select public.open_cash_register($1, 1000) id", [t3])).id;
+      const e1 = (await one<{ id: string }>(a3, "insert into public.expenses (tenant_id, category, description, amount, method_id) values ($1, 'other', 'Café', 300, $2) returning id", [t3, cash3])).id;
+      const e2 = (await one<{ id: string }>(a3, "insert into public.expenses (tenant_id, category, description, amount, method_id) values ($1, 'other', 'Cinta', 200, $2) returning id", [t3, cash3])).id;
+      // Ya no se puede actualizar la tabla directamente
+      await expect(as(a3, async (c) => c.query("update public.expenses set voided_at = now(), void_reason = 'xxx' where id = $1", [e1]))).rejects.toThrow(/permission denied/);
+      await expect(as(a3, async (c) => c.query("select public.void_expense($1, '')", [e1]))).rejects.toThrow(/reason_required/);
+      await expect(as(r3, async (c) => c.query("select public.void_expense($1, 'error de carga')", [e1]))).rejects.toThrow(/forbidden/);
+      await expect(as(outsider, async (c) => c.query("select public.void_expense($1, 'error de carga')", [e1]))).rejects.toThrow(/forbidden/);
+      await as(a3, async (c) => c.query("select public.void_expense($1, 'Cargado dos veces')", [e1]));
+      expect((await one<{ v: string }>(a3, "select public.cash_register_expected($1) v", [reg])).v).toBe("800.00");
+      // Fecha futura rechazada
+      await expect(
+        as(a3, async (c) => c.query("insert into public.expenses (tenant_id, category, description, amount, method_id, spent_at) values ($1, 'rent', 'Alquiler', 1, $2, now() + interval '10 days')", [t3, transfer3])),
+      ).rejects.toThrow(/invalid_date/);
+      await as(r3, async (c) => c.query("select public.close_cash_register($1, 800)", [reg]));
+      await expect(as(a3, async (c) => c.query("select public.void_expense($1, 'tarde')", [e2]))).rejects.toThrow(/cash_register_closed/);
+    });
+
+    it("la recepcionista ve los movimientos de su caja (cobros y egresos) y otro negocio no", async () => {
+      const reg = (await one<{ id: string }>(r3, "select public.open_cash_register($1, 0) id", [t3])).id;
+      const cust = await newCustomer(o3, t3, "Cliente Caja");
+      const order = await newOrder(o3, t3, cust);
+      await as(r3, async (c) => c.query("select public.register_payment($1, 1500, $2)", [order, cash3]));
+      await as(a3, async (c) => c.query("insert into public.expenses (tenant_id, category, description, amount, method_id) values ($1, 'transport', 'Cadete', 400, $2)", [t3, cash3]));
+      const rows = (await as(r3, async (c) => c.query("select kind, amount, order_number from public.cash_register_movements($1)", [reg]))).rows;
+      expect(rows.map((r) => [r.kind, r.amount]).sort()).toEqual([["expense", "400.00"], ["income", "1500.00"]]);
+      expect(rows.find((r) => r.kind === "income")?.order_number).toMatch(/-\d{6}$/);
+      await expect(as(outsider, async (c) => c.query("select * from public.cash_register_movements($1)", [reg]))).rejects.toThrow(/forbidden/);
+      await expect(as(tech, async (c) => c.query("select * from public.cash_register_movements($1)", [reg]))).rejects.toThrow(/forbidden/);
+      await as(r3, async (c) => c.query("select public.close_cash_register($1, 1100)", [reg]));
+    });
+
+    it("una venta en efectivo de una caja cerrada no se anula", async () => {
+      const reg = (await one<{ id: string }>(r3, "select public.open_cash_register($1, 0) id", [t3])).id;
+      const sale = (await one<{ id: string }>(r3, "select public.create_sale($1, null, $2, $3) id", [t3, JSON.stringify([{ description: "Carga de chip", quantity: 1, unit_price: 500 }]), cash3])).id;
+      await as(r3, async (c) => c.query("select public.close_cash_register($1, 500)", [reg]));
+      await expect(as(o3, async (c) => c.query("select public.void_sale($1, 'devolución')", [sale]))).rejects.toThrow(/cash_register_closed/);
+    });
+
+    it("anular una compra devuelve stock, revierte el costo promedio y anula el egreso", async () => {
+      const prod = (await one<{ id: string }>(o3, "insert into public.products (tenant_id, name) values ($1, 'Batería F3') returning id", [t3])).id;
+      await as(o3, async (c) => c.query("select public.register_purchase($1, null, $2)", [t3, JSON.stringify([{ product_id: prod, quantity: 10, unit_cost: 100 }])]));
+      const pu = (
+        await one<{ id: string }>(o3, "select public.register_purchase($1, null, $2, current_date, null, null, $3) id", [t3, JSON.stringify([{ product_id: prod, quantity: 10, unit_cost: 300 }]), transfer3])
+      ).id;
+      expect((await db.query("select stock, avg_cost from public.products where id = $1", [prod])).rows[0]).toEqual({ stock: "20.00", avg_cost: "200.00" });
+      await expect(as(a3, async (c) => c.query("select public.void_expense(id, 'no') from public.expenses where purchase_id = $1", [pu]))).rejects.toThrow(/void_purchase_instead/);
+      await expect(as(r3, async (c) => c.query("select public.void_purchase($1, 'error')", [pu]))).rejects.toThrow(/forbidden/);
+      await as(o3, async (c) => c.query("select public.void_purchase($1, 'Factura duplicada')", [pu]));
+      expect((await db.query("select stock, avg_cost from public.products where id = $1", [prod])).rows[0]).toEqual({ stock: "10.00", avg_cost: "100.00" });
+      expect((await db.query("select voided_at is not null v from public.expenses where purchase_id = $1", [pu])).rows[0].v).toBe(true);
+      expect((await db.query("select status from public.purchases where id = $1", [pu])).rows[0].status).toBe("voided");
+      await expect(as(o3, async (c) => c.query("select public.void_purchase($1, 'otra vez')", [pu]))).rejects.toThrow(/record_voided/);
+      // Si el stock ya se usó, no se puede anular
+      const pu2 = (await one<{ id: string }>(o3, "select public.register_purchase($1, null, $2) id", [t3, JSON.stringify([{ product_id: prod, quantity: 5, unit_cost: 100 }])])).id;
+      await as(o3, async (c) => c.query("select public.adjust_stock($1, -12, 'Rotura')", [prod]));
+      await expect(as(o3, async (c) => c.query("select public.void_purchase($1, 'error')", [pu2]))).rejects.toThrow(/insufficient_stock/);
+    });
+
+    it("los reportes cuadran con el resumen y se ocultan a quien no tiene finanzas", async () => {
+      const from = "now() - interval '2 days'";
+      const to = "now() + interval '1 day'";
+      const sum = (await one<{ s: Record<string, string> }>(a3, `select public.finance_summary($1, ${from}, ${to}) s`, [t3])).s;
+      const series = (await as(a3, async (c) => c.query(`select * from public.finance_series($1, ${from}, ${to}, 'day')`, [t3]))).rows;
+      expect(series.length).toBeGreaterThanOrEqual(3);
+      const total = (k: string) => series.reduce((acc, r) => acc + Number(r[k]), 0);
+      expect(total("revenue")).toBe(Number(sum.revenue));
+      expect(total("collected")).toBe(Number(sum.collected));
+      expect(total("expenses")).toBe(Number(sum.operating_expenses));
+      expect(total("profit")).toBe(Number(sum.estimated_profit));
+
+      const b = (await one<{ b: Record<string, { amount?: string }[]> }>(a3, `select public.finance_breakdown($1, ${from}, ${to}) b`, [t3])).b;
+      const byMethod = b.collected_by_method.reduce((acc, r) => acc + Number(r.amount), 0);
+      expect(byMethod).toBe(Number(sum.collected));
+      expect(b.expenses_by_category.length).toBeGreaterThan(0);
+
+      for (const fn of [`finance_series($1, ${from}, ${to})`, `finance_breakdown($1, ${from}, ${to})`]) {
+        await expect(as(r3, async (c) => c.query(`select * from public.${fn}`, [t3]))).rejects.toThrow(/forbidden/);
+        await expect(as(outsider, async (c) => c.query(`select * from public.${fn}`, [t3]))).rejects.toThrow(/forbidden/);
+      }
+      await expect(as(a3, async (c) => c.query("select * from public.finance_series($1, now(), now() - interval '1 day')", [t3]))).rejects.toThrow(/invalid_range/);
+    });
+
+    it("rentabilidad por servicio y serie mensual con meses vacíos", async () => {
+      const cust = await newCustomer(o3, t3, "Cliente Servicio");
+      const prod = (await one<{ id: string }>(o3, "insert into public.products (tenant_id, name) values ($1, 'Pin F3') returning id", [t3])).id;
+      await as(o3, async (c) => c.query("select public.adjust_stock($1, 5, 'Inicial', 1000)", [prod]));
+      const order = await newOrder(o3, t3, cust, { service_type: "Cambio de pin" });
+      await as(o3, async (c) => c.query("select public.add_repair_part($1, $2, 1)", [order, prod]));
+      await setPrices(o3, order, 9000, 9000);
+      await as(o3, async (c) => c.query("select public.register_payment($1, 9000, $2)", [order, transfer3]));
+      await moveTo(o3, order, "repairing", "ready", "delivered");
+      const b = (await one<{ b: { by_service: { service_type: string; revenue: string; profit: string }[]; top_products: { name: string }[] } }>(
+        a3,
+        "select public.finance_breakdown($1, now() - interval '1 hour', now() + interval '1 hour') b",
+        [t3],
+      )).b;
+      const svc = b.by_service.find((x) => x.service_type === "Cambio de pin");
+      expect(svc && [Number(svc.revenue), Number(svc.profit)]).toEqual([9000, 8000]);
+      expect(b.top_products.map((p) => p.name)).toContain("Pin F3");
+      const months = (await as(a3, async (c) => c.query("select bucket from public.finance_series($1, now() - interval '70 days', now(), 'month')", [t3]))).rows;
+      expect(months.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("los totales de cobros por medio respetan quién puede ver pagos", async () => {
+      const from = "now() - interval '2 days'";
+      const to = "now() + interval '1 day'";
+      const recep = (await as(r3, async (c) => c.query(`select sum(amount)::numeric total from public.payments_totals($1, ${from}, ${to})`, [t3]))).rows[0].total;
+      const owner = (await one<{ s: { collected: string } }>(o3, `select public.finance_summary($1, ${from}, ${to}) s`, [t3])).s.collected;
+      expect(Number(recep)).toBe(Number(owner));
+      const techRows = (await as(tech, async (c) => c.query(`select * from public.payments_totals($1, ${from}, ${to})`, [t3]))).rows;
+      expect(techRows).toHaveLength(0);
+      const outsiderRows = (await as(outsider, async (c) => c.query(`select * from public.payments_totals($1, ${from}, ${to})`, [t3]))).rows;
+      expect(outsiderRows).toHaveLength(0);
     });
   });
 });

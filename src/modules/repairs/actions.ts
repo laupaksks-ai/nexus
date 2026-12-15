@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { authorize, authorizeRead } from "@/lib/auth/session";
+import { authorize } from "@/lib/auth/session";
 import { zonedDateToIso } from "@/lib/dates";
 import { AppError, fail, type ActionResult } from "@/lib/errors";
 import { formObject } from "@/lib/form";
@@ -152,51 +152,6 @@ export async function deleteRepairOrderAction(id: string, formData: FormData): P
 }
 
 // ── Repuestos ───────────────────────────────────────────────────────────────
-
-export interface ProductOption {
-  id: string;
-  name: string;
-  sku: string | null;
-  stock: number;
-  sale_price: number;
-  compatible: string | null;
-}
-
-export async function searchProductOptionsAction(query: string): Promise<ActionResult<ProductOption[]>> {
-  try {
-    const ctx = await authorizeRead("inventory:read");
-    const q = z.string().trim().max(80).parse(query ?? "");
-    let req = ctx.supabase
-      .from("products")
-      .select("id, name, sku, stock, sale_price, compatible_brand, compatible_model")
-      .eq("tenant_id", ctx.tenant.id)
-      .eq("is_active", true)
-      .order("name")
-      .limit(10);
-    const term = q
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[%_,()]/g, " ")
-      .trim();
-    if (term) req = req.like("search", `%${term}%`);
-    const { data, error } = await req;
-    if (error) throw error;
-    return {
-      ok: true,
-      data: (data ?? []).map((p) => ({
-        id: p.id,
-        name: p.name,
-        sku: p.sku,
-        stock: p.stock,
-        sale_price: p.sale_price,
-        compatible: [p.compatible_brand, p.compatible_model].filter(Boolean).join(" ") || null,
-      })),
-    };
-  } catch (e) {
-    return fail(e);
-  }
-}
 
 export async function addRepairPartAction(orderId: string, formData: FormData): Promise<ActionResult> {
   try {

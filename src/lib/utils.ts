@@ -15,6 +15,20 @@ export function slugify(input: string): string {
     .slice(0, 48);
 }
 
+/**
+ * Texto de búsqueda comparable con las columnas `search` de la base
+ * (minúsculas, sin acentos) y sin comodines de LIKE ni caracteres que
+ * rompen los filtros de PostgREST.
+ */
+export function searchTerm(q: string): string {
+  return q
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[%_,()*\\]/g, " ")
+    .trim();
+}
+
 /** Today's date as YYYY-MM-DD in local time. */
 export function todayISO(now = new Date()): string {
   const y = now.getFullYear();

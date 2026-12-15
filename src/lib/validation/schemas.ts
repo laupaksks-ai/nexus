@@ -159,3 +159,6 @@ export const money = (opts: { min?: number; max?: number; optional?: boolean } =
     .refine((v) => v === null || (Number.isFinite(v) && v >= (opts.min ?? 0) && v <= (opts.max ?? 999_999_999)), "Importe inválido.")
     .refine((v) => opts.optional !== false || v !== null, "Ingresá un importe.")
     .transform((v) => (v === null ? null : Math.round(v * 100) / 100));
+
+/** Importe obligatorio (tipado como número, nunca null). */
+export const requiredMoney = (opts: { min?: number; max?: number } = {}) => money({ ...opts, optional: false }).pipe(z.number());

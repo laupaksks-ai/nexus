@@ -12,7 +12,7 @@ import { PageTransition } from "@/components/motion/page-transition";
 import { ScrollHeader } from "@/components/motion/scroll-header";
 import { PullToRefresh } from "@/components/motion/pull-to-refresh";
 import { EdgeSwipeBack } from "@/components/motion/edge-swipe-back";
-import { can } from "@/lib/auth/permissions";
+import { canAny } from "@/lib/auth/permissions";
 import type { TenantContext } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
 
@@ -49,7 +49,7 @@ export async function AppShell({ ctx, children }: { ctx: TenantContext; children
   const options: TenantOption[] = ctx.memberships.map((m) => ({ id: m.tenant.id, name: m.tenant.name, role: m.role, isDemo: m.tenant.is_demo }));
   const current = options.find((o) => o.id === ctx.tenant.id)!;
   const switcher = <TenantSwitcher current={current} options={options} />;
-  const allowed = [...NAV_GROUPS.flatMap((g) => g.items), ...BOTTOM_NAV].filter((i) => can(ctx.role, i.permission)).map((i) => i.href);
+  const allowed = [...NAV_GROUPS.flatMap((g) => g.items), ...BOTTOM_NAV].filter((i) => canAny(ctx.role, i.permission)).map((i) => i.href);
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr] print:block">

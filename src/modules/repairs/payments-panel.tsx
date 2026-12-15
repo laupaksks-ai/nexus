@@ -7,12 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { FormField } from "@/components/shared/form-field";
 import { ReasonDialog } from "@/components/shared/reason-dialog";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { useServerAction } from "@/hooks/use-server-action";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { MethodSelect, type MethodOption } from "@/modules/finance/method-select";
 import { registerPaymentAction, voidPaymentAction } from "./actions";
 
 export interface PaymentRow {
@@ -31,6 +31,7 @@ export function PaymentsPanel({
   total,
   paid,
   methods,
+  cashOpen,
   canRegister,
   canVoid,
   timeZone,
@@ -39,7 +40,9 @@ export function PaymentsPanel({
   payments: PaymentRow[];
   total: number | null;
   paid: number;
-  methods: { id: string; name: string; kind: string }[];
+  methods: MethodOption[];
+  /** Hay una caja abierta (para avisar si se cobra en efectivo sin caja). */
+  cashOpen: boolean;
   canRegister: boolean;
   canVoid: boolean;
   timeZone: string;
@@ -97,13 +100,13 @@ export function PaymentsPanel({
           ))}
         </ul>
       )}
-      {canRegister && (balance === null || balance > 0) ? <RegisterPaymentDialog orderId={orderId} balance={balance} methods={methods} /> : null}
+      {canRegister && (balance === null || balance > 0) ? <RegisterPaymentDialog orderId={orderId} balance={balance} methods={methods} cashOpen={cashOpen} /> : null}
       {canRegister && total === null ? <p className="text-xs text-muted-foreground">Sin presupuesto ni importe final: se puede registrar una seña.</p> : null}
     </div>
   );
 }
 
-function RegisterPaymentDialog({ orderId, balance, methods }: { orderId: string; balance: number | null; methods: { id: string; name: string }[] }) {
+function RegisterPaymentDialog({ orderId, balance, methods, cashOpen }: { orderId: string; balance: number | null; methods: MethodOption[]; cashOpen: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // Una clave por intento: si el envío se repite (doble clic, reintento de red), la base no duplica el pago.
@@ -143,15 +146,7 @@ function RegisterPaymentDialog({ orderId, balance, methods }: { orderId: string;
             <FormField label="Importe" htmlFor="amount" error={fieldErrors.amount}>
               <Input id="amount" name="amount" inputMode="decimal" defaultValue={balance ? String(balance).replace(".", ",") : ""} autoFocus />
             </FormField>
-            <FormField label="Medio de pago" htmlFor="method_id" error={fieldErrors.method_id}>
-              <NativeSelect id="method_id" name="method_id" defaultValue={methods[0]?.id}>
-                {methods.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </FormField>
+            <MethodSelect methods={methods} cashOpen={cashOpen} error={fieldErrors.method_id} />
           </div>
           <FormField label="Referencia (opcional)" htmlFor="reference" error={fieldErrors.reference} hint="N.º de operación o comprobante. Nunca datos de tarjeta.">
             <Input id="reference" name="reference" maxLength={80} autoComplete="off" />

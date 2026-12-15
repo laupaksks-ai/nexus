@@ -106,6 +106,8 @@ Migraciones versionadas en `supabase/migrations/` (y `supabase/instalar-todo.sql
 | `0002_operations` | clientes (CRM), dispositivos, órdenes de reparación, historial de estados, fotos, repuestos usados, categorías, proveedores, productos, movimientos de stock, compras, políticas de garantía, garantías, reclamos |
 | `0003_finance` | métodos de pago, cajas, pagos, egresos, ventas de mostrador, libro de movimientos (`financial_transactions`), saldos de órdenes |
 | `0004_storage` | bucket privado `nexus` con políticas por tenant |
+| `0005_phase2` | firma, búsquedas, stock bajo, resumen del panel |
+| `0006_phase3_finance` | anulación de gastos y compras, movimientos de caja, series y desgloses de reportes, totales de cobros |
 | Fase 4 | `automation_rules`, `automation_jobs`, `message_templates`, `message_logs`, `notifications`, `portal_tokens` |
 | Fase 5 | `ai_usage_logs`, conversaciones |
 | Fase 6 | `subscription_payments`, `billing_events` (idempotencia de webhooks), `support_tickets`, `support_access_grants` |
@@ -169,7 +171,7 @@ docs/                       arquitectura, integraciones, despliegue
 | --- | --- | --- |
 | **1 — Fundación** | Arquitectura, esquema completo de operaciones y finanzas, RLS, funciones transaccionales, auth, onboarding con prueba gratuita, sistema de diseño negro/rojo, shell responsive, equipo e invitaciones, auditoría | Migraciones aplican limpio; tests de RLS, permisos, stock y pagos en verde; typecheck, lint y build OK |
 | **2 — Operación** | Dashboard con datos reales, Clientes/CRM, Reparaciones (estados, fotos, repuestos, comprobantes PDF), Inventario, Garantías | Flujos probados end-to-end |
-| **3 — Finanzas** | Caja, pagos parciales, egresos, ventas, reportes y exportación | Cálculos verificados por tests |
+| **3 — Finanzas** ✅ | Caja, pagos parciales, egresos, ventas, reportes y exportación | Cálculos verificados por tests |
 | **4 — Automatizaciones** | Motor de eventos, cola con reintentos e idempotencia, WhatsApp Cloud API, notificaciones, portal del cliente | Cola probada; integración real o marcada "no configurada" |
 | **5 — IA** | Nexus AI con herramientas de solo lectura, límites de consumo, informes | Tests de aislamiento de herramientas |
 | **6 — SaaS** | Super Admin, planes, límites, Mercado Pago (suscripciones + webhooks) | Webhooks validados e idempotentes |
@@ -231,5 +233,32 @@ docs/                       arquitectura, integraciones, despliegue
 **Falta, y no se declara terminado:**
 
 - La interfaz no se probó contra un Supabase real: en este entorno no se pudo levantar PostgREST/Storage. Las consultas están tipadas contra el esquema generado y las funciones SQL tienen tests, pero falta recorrer en un proyecto real: alta de orden, fotos, firma, pagos, entrega, comprobante y garantías.
-- Pantalla de compras a proveedor: la función `register_purchase` existe y tiene tests; su interfaz se hace con Finanzas (Fase 3).
+- ~~Pantalla de compras a proveedor~~: hecha en la Fase 3.
+- Sin tests E2E de la interfaz (Fase 7).
+
+### Fase 3 — Finanzas: terminada en código y tests (2026-12-15)
+
+**Qué se construyó:**
+
+- Migración `20261217000006_phase3_finance.sql`:
+  - `void_expense`: los gastos se anulan solo por función (se quitó el UPDATE directo), con motivo, sin tocar una caja cerrada; la fecha de anulación la pone la base. Gastos con fecha futura rechazados.
+  - `void_sale` ya no anula ventas cobradas en efectivo en una caja cerrada.
+  - `void_purchase`: devuelve el stock (falla si ya se usó), revierte el costo promedio y anula el gasto; nuevo tipo de movimiento `purchase_return`.
+  - `cash_register_movements`: cobros y egresos de una caja para quien la opera (recepción no ve gastos por RLS, pero sí los de su caja).
+  - `finance_series` (día/semana/mes en la zona del negocio, con intervalos vacíos), `finance_breakdown` y `payments_totals` (invoker: suma solo lo que el usuario puede ver).
+- Pantallas: Caja, Cobros, Gastos, Ventas (alta, listado, detalle, anulación), Compras (alta, listado, detalle, anulación), Reportes con gráfico y tabla equivalente, exportación CSV y Medios de pago en Configuración. Menú "Finanzas" visible según permisos (`canAny`).
+- Aviso al cobrar o gastar en efectivo sin caja abierta.
+- Se unificó la normalización de búsquedas (`searchTerm`) y la búsqueda de productos (una sola acción para repuestos, ventas y compras).
+
+**Verificado:**
+
+- `npm run typecheck`, `npm run lint` y `npm run build` sin errores.
+- 97 tests en verde: 48 unitarios y 49 de base de datos.
+- `instalar-todo.sql` (6 migraciones) aplicado en una base nueva; la semilla demo corre y sus cifras cuadran (efectivo esperado de la caja = apertura + cobros − gastos en efectivo).
+- El gráfico de reportes se revisó con una captura (colores validados para fondo oscuro, tooltip y tabla).
+
+**Falta, y no se declara terminado:**
+
+- Como en la Fase 2, la interfaz no se probó contra un Supabase real.
+- Las exportaciones traen hasta 50.000 filas por archivo (en bloques de 1.000).
 - Sin tests E2E de la interfaz (Fase 7).

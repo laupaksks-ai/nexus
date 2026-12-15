@@ -50,6 +50,7 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   purchase: "Compra",
   sale: "Venta",
   sale_return: "Devolución de venta",
+  purchase_return: "Compra anulada",
   repair_use: "Usado en reparación",
   repair_return: "Devuelto de reparación",
   adjustment: "Ajuste manual",

@@ -76,3 +76,16 @@ export function isPast(iso: string | null | undefined): boolean {
 export function isoFromNow(days = 0): string {
   return new Date(Date.now() + days * 86_400_000).toISOString();
 }
+
+/** Fecha y hora "YYYY-MM-DD HH:mm" en la zona del negocio (para exportaciones). */
+export function zonedDateTime(iso: string | null | undefined, timeZone: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}

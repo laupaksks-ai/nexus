@@ -1,6 +1,7 @@
+import { searchTerm } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangle, Boxes, Plus, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, Boxes, Plus, Receipt, Search, Settings2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,15 +20,6 @@ import { uuid } from "@/lib/validation/schemas";
 export const metadata: Metadata = { title: "Inventario" };
 
 const PAGE_SIZE = 30;
-
-function searchTerm(q: string) {
-  return q
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[%_,()*]/g, " ")
-    .trim();
-}
 
 export default async function InventoryPage({ searchParams }: PageProps<"/inventory">) {
   const ctx = await requireTenant("inventory:read");
@@ -68,6 +60,11 @@ export default async function InventoryPage({ searchParams }: PageProps<"/invent
         description="Repuestos y productos con stock transaccional: cada entrada y salida queda registrada."
         actions={
           <>
+            <Button asChild variant="outline">
+              <Link href="/inventory/purchases">
+                <Receipt /> Compras
+              </Link>
+            </Button>
             {can(ctx.role, "inventory:write") ? (
               <Button asChild variant="outline">
                 <Link href="/inventory/settings">

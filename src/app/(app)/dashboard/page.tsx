@@ -22,6 +22,7 @@ import { StatCard } from "@/components/shared/stat-card";
 import { can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { requireTenant } from "@/lib/auth/session";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { financeSummarySchema } from "@/modules/finance/report";
 import { REPAIR_STATUSES, STATUS_LABELS } from "@/modules/repairs/status";
 import { SUBSCRIPTION_STATUS_LABELS } from "@/types/domain";
 
@@ -43,17 +44,8 @@ const summarySchema = z.object({
   open_claims: num,
   customers: num,
   new_customers_month: num,
-  finance: z
-    .object({
-      revenue: num,
-      repairs_delivered: num,
-      materials_cost: num,
-      operating_expenses: num,
-      estimated_profit: num,
-      collected: num,
-      receivable: num,
-      collected_today: num,
-    })
+  finance: financeSummarySchema
+    .extend({ collected_today: num })
     .nullable(),
 });
 
@@ -113,9 +105,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
       {s.finance ? (
         <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4 stagger">
-          <StatCard label="Cobrado hoy" value={formatMoney(s.finance.collected_today)} icon={Wallet} />
-          <StatCard label="Cobrado en el mes" value={formatMoney(s.finance.collected)} hint="Pagos registrados, sin anulados" icon={Wallet} />
-          <StatCard label="Facturado en el mes" value={formatMoney(s.finance.revenue)} hint={`${s.finance.repairs_delivered} reparaciones entregadas`} icon={CreditCard} />
+          <StatCard label="Cobrado hoy" value={formatMoney(s.finance.collected_today)} icon={Wallet} href="/finance/payments?period=today" />
+          <StatCard label="Cobrado en el mes" value={formatMoney(s.finance.collected)} hint="Pagos registrados, sin anulados" icon={Wallet} href="/finance/payments" />
+          <StatCard label="Facturado en el mes" value={formatMoney(s.finance.revenue)} hint={`${s.finance.repairs_delivered} reparaciones entregadas`} icon={CreditCard} href="/finance" />
           <StatCard
             label="Saldo a cobrar"
             value={formatMoney(s.finance.receivable)}

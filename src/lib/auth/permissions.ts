@@ -67,6 +67,13 @@ export function can(role: Role | null | undefined, permission: Permission): bool
   return (PERMISSIONS[permission] as readonly Role[]).includes(role);
 }
 
+/** Uno o varios permisos: alcanza con tener cualquiera de ellos. */
+export type PermissionSet = Permission | readonly Permission[];
+
+export function canAny(role: Role | null | undefined, permissions: PermissionSet): boolean {
+  return (typeof permissions === "string" ? [permissions] : permissions).some((p) => can(role, p));
+}
+
 export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }

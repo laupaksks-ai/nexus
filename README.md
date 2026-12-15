@@ -2,7 +2,7 @@
 
 SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes, inventario, finanzas, garantías, automatizaciones, WhatsApp, portal del cliente y Nexus AI. Cada negocio (tenant) tiene su propio panel. NEXUS tiene un panel central de Super Admin.
 
-> Estado: **Fase 2 (Operación) terminada en código y tests; falta probarla contra un proyecto de Supabase real.** La interfaz ya cubre reparaciones, clientes, inventario, garantías y un panel con métricas reales, además de la cuenta, el equipo, la suscripción y la auditoría. Las pantallas de finanzas llegan en la Fase 3. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+> Estado: **Fases 2 (Operación) y 3 (Finanzas) terminadas en código y tests; falta probarlas contra un proyecto de Supabase real.** La interfaz cubre reparaciones, clientes, inventario, garantías, caja, cobros, gastos, ventas, compras y reportes, además de la cuenta, el equipo, la suscripción y la auditoría. Plan completo y decisiones en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 
 ---
 
@@ -36,6 +36,13 @@ SaaS multi-negocio para servicios técnicos de celulares: reparaciones, clientes
 - **Clientes:** listado con búsqueda sin acentos y por teléfono en cualquier formato, segmentos, aviso de duplicados al cargar, ficha con equipos, historial, facturado y deuda, enlace de WhatsApp, archivo y baja. El IMEI se muestra enmascarado.
 - **Inventario:** productos con stock mínimo y aviso de stock bajo, ajustes con motivo, movimientos inmutables enlazados a la orden, categorías y proveedores.
 - **Garantías:** vigentes, por vencer, con reclamo, vencidas y anuladas; reclamos con resolución; políticas configurables con una por defecto.
+- **Caja:** apertura con efectivo inicial, cobros y gastos en efectivo de la caja abierta, cierre con arqueo (esperado, contado y diferencia) e historial de cierres.
+- **Cobros:** todos los pagos del período (reparaciones y ventas), totales por medio de pago, filtros y anulados visibles.
+- **Gastos:** del negocio y personales, por categoría, con anulación con motivo. No se puede anular un gasto en efectivo de una caja ya cerrada.
+- **Ventas de mostrador:** productos del inventario o ítems libres, cliente opcional; descuentan stock y quedan cobradas. Se anulan devolviendo el stock.
+- **Compras a proveedores:** ingresan stock, actualizan el costo promedio y, si se pagaron, generan el gasto. Se anulan revirtiendo stock, costo y gasto.
+- **Reportes:** facturación, ganancia estimada, cobrado y gastos con comparación contra el período anterior; evolución por día/semana/mes; cobrado por medio; gastos por categoría; rentabilidad por tipo de servicio; productos más usados. Exportación CSV de cobros, gastos, ventas y reparaciones entregadas.
+- **Medios de pago** configurables (se desactivan, no se borran).
 - Diseño negro/rojo responsive para celular, tablet y escritorio, con navegación inferior en móviles.
 
 **Base de datos (probada con tests sobre Postgres real):**
@@ -97,7 +104,7 @@ Los tipos de `src/types/database.ts` se generan del esquema real: después de ca
 1. Creá un proyecto **nuevo** en [supabase.com](https://supabase.com), dedicado a NEXUS. No lo instales sobre una base que ya tenga tablas `profiles` o `audit_logs`. Copiá la **Project URL** y la **anon public key** (*Project Settings → API*) a `.env.local`.
 2. Aplicá el esquema con una de estas opciones:
    - **CLI:** `supabase link --project-ref <ref>` y después `supabase db push`.
-   - **SQL Editor:** pegá `supabase/instalar-todo.sql`, que contiene las 5 migraciones en orden.
+   - **SQL Editor:** pegá `supabase/instalar-todo.sql`, que contiene las 6 migraciones en orden.
 3. Verificá en *Storage* que exista el bucket **`nexus`** y que sea **privado**. Las fotos y firmas de las reparaciones se guardan ahí y se muestran con enlaces firmados que vencen.
 4. En *Authentication → URL Configuration*:
    - **Site URL:** la URL pública de la app.
@@ -106,7 +113,7 @@ Los tipos de `src/types/database.ts` se generan del esquema real: después de ca
 6. (Opcional) Para dar acceso de Super Admin de plataforma, ejecutá en el SQL Editor:
    `insert into public.platform_admins (user_id) select id from auth.users where email = '<tu-correo>';`
 7. Los precios de los planes vienen en 0 ("sin configurar"). Se cargan desde el panel de Super Admin (Fase 6) o editando `subscription_plans`.
-8. (Opcional, **nunca en producción**) Datos de demostración: en un proyecto aparte, registrate con un usuario, editá el correo al principio de `supabase/seed-demo.sql` y ejecutalo. Crea un negocio marcado como demo (`tenants.is_demo`) con clientes, productos y órdenes en distintos estados, usando las mismas funciones que la app.
+8. (Opcional, **nunca en producción**) Datos de demostración: en un proyecto aparte, registrate con un usuario, editá el correo al principio de `supabase/seed-demo.sql` y ejecutalo. Crea un negocio marcado como demo (`tenants.is_demo`) con clientes, productos, órdenes en distintos estados, una caja abierta, una venta, una compra y gastos, usando las mismas funciones que la app.
 
 ## Variables de entorno
 
@@ -114,7 +121,7 @@ Están documentadas en [`.env.example`](.env.example). Hoy solo son obligatorias
 
 ## Tests
 
-- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV, mensajes de error, fechas en la zona del negocio, IMEI, transiciones de estado y el comprobante PDF.
+- `tests/unit`: teléfonos argentinos, importes en formato es-AR, permisos, validaciones, redirecciones seguras, CSV, mensajes de error, fechas en la zona del negocio, IMEI, transiciones de estado, el comprobante PDF, períodos de reportes, variaciones, líneas de venta/compra y exportaciones.
 - `tests/db`: aplica todas las migraciones en una base descartable y prueba lo siguiente:
   - Acceso entre negocios (lectura, escritura y funciones con IDs de otro negocio), acceso anónimo, permisos por rol y escalada de roles.
   - Columnas protegidas.
@@ -122,6 +129,7 @@ Están documentadas en [`.env.example`](.env.example). Hoy solo son obligatorias
   - Prueba vencida, límite de usuarios, invitaciones y duplicados.
   - Paridad entre el SQL y TypeScript (permisos, teléfonos y transiciones de estado).
   - Fase 2: búsquedas de clientes y órdenes sin fugas entre negocios, filtro de atrasadas, rutas de firma y fotos limitadas a su orden, panel sin dinero para quien no tiene finanzas, política de garantía por defecto, stock bajo derivado y carga de los datos de demostración.
+  - Fase 3: anulación de gastos y compras (con caja cerrada, con stock ya usado, por rol), movimientos de caja visibles para recepción y no para otros, reportes que cuadran con el resumen y totales de cobros según quién puede ver pagos.
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
@@ -135,8 +143,7 @@ En Vercel: importá el repositorio y cargá las variables de `.env.example` en *
 
 | Fase | Pendiente |
 | --- | --- |
-| 2 — Operación | Probar las pantallas contra un proyecto de Supabase real (Storage incluido). Pantalla de compras a proveedor (la función ya existe; pasa a la Fase 3). |
-| 3 — Finanzas | Pantallas de caja, pagos, gastos, ventas, reportes y exportación. |
+| 2 y 3 | Probar las pantallas contra un proyecto de Supabase real (Storage incluido). |
 | 4 — Automatizaciones | Cola con reintentos, WhatsApp Cloud API y portal del cliente con enlaces que vencen. |
 | 5 — IA | Nexus AI con herramientas de solo lectura por negocio. |
 | 6 — SaaS | Panel Super Admin y Mercado Pago (suscripciones y webhooks firmados). |

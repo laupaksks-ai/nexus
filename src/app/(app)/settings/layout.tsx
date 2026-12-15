@@ -9,7 +9,12 @@ export default async function SettingsLayout({ children }: LayoutProps<"/setting
     { href: "/settings", label: "Negocio" },
     { href: "/settings/profile", label: "Mi perfil" },
     { href: "/settings/members", label: "Empleados" },
-    ...(can(ctx.role, "settings:manage") ? [{ href: "/settings/warranties", label: "Garantías" }] : []),
+    ...(can(ctx.role, "settings:manage")
+      ? [
+          { href: "/settings/warranties", label: "Garantías" },
+          { href: "/settings/payment-methods", label: "Medios de pago" },
+        ]
+      : []),
     { href: "/settings/subscription", label: "Suscripción" },
     ...(can(ctx.role, "audit:read") ? [{ href: "/settings/audit", label: "Auditoría" }] : []),
   ];

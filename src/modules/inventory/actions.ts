@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { authorize } from "@/lib/auth/session";
+import { z } from "zod";
+import { authorize, authorizeRead } from "@/lib/auth/session";
 import { fail, type ActionResult } from "@/lib/errors";
 import { formObject } from "@/lib/form";
+import { searchTerm } from "@/lib/utils";
 import { uuid } from "@/lib/validation/schemas";
 import { adjustSchema, nameSchema, newProductSchema, productSchema, supplierSchema } from "./schema";
 
@@ -127,6 +129,52 @@ export async function setSupplierArchivedAction(id: string, archived: boolean): 
     if (error) throw error;
     revalidatePath("/inventory/settings");
     return { ok: true, data: undefined, message: archived ? "Proveedor archivado." : "Proveedor restaurado." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ── Búsqueda ─────────────────────────────────────────────────────────────────
+
+export interface ProductOption {
+  id: string;
+  name: string;
+  sku: string | null;
+  stock: number;
+  sale_price: number;
+  compatible: string | null;
+  /** Último costo de compra (para precargar compras). */
+  purchase_price: number;
+}
+
+/** Productos activos por nombre, SKU o modelo compatible (repuestos, ventas y compras). */
+export async function searchProductOptionsAction(query: string): Promise<ActionResult<ProductOption[]>> {
+  try {
+    const ctx = await authorizeRead("inventory:read");
+    const q = z.string().trim().max(80).parse(query ?? "");
+    let req = ctx.supabase
+      .from("products")
+      .select("id, name, sku, stock, sale_price, purchase_price, compatible_brand, compatible_model")
+      .eq("tenant_id", ctx.tenant.id)
+      .eq("is_active", true)
+      .order("name")
+      .limit(10);
+    const term = searchTerm(q);
+    if (term) req = req.like("search", `%${term}%`);
+    const { data, error } = await req;
+    if (error) throw error;
+    return {
+      ok: true,
+      data: (data ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        stock: p.stock,
+        sale_price: p.sale_price,
+        purchase_price: p.purchase_price,
+        compatible: [p.compatible_brand, p.compatible_model].filter(Boolean).join(" ") || null,
+      })),
+    };
   } catch (e) {
     return fail(e);
   }

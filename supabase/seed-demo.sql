@@ -2,13 +2,15 @@
 -- NEXUS REPAIR — Datos de DEMOSTRACIÓN (no es parte de las migraciones)
 -- =============================================================================
 -- Crea un negocio de prueba marcado con tenants.is_demo = true, con clientes,
--- productos, órdenes en distintos estados, repuestos y pagos de ejemplo.
+-- productos, órdenes en distintos estados, repuestos, pagos, una caja abierta,
+-- una venta, una compra y gastos de ejemplo.
 --
 -- * NO lo ejecutes en el proyecto de producción: usá un proyecto de Supabase
 --   aparte (staging/demo). No está incluido en instalar-todo.sql.
 -- * Todo pasa por las mismas funciones que usa la aplicación
 --   (create_tenant, create_repair_order, adjust_stock, add_repair_part,
---   change_repair_status, register_payment), así que respeta permisos, stock,
+--   change_repair_status, register_payment, open_cash_register, create_sale,
+--   register_purchase), así que respeta permisos, stock,
 --   historial y reglas de entrega. Se ejecuta "como" el usuario dueño.
 -- * Los nombres, teléfonos y equipos son ficticios. Los teléfonos usan el
 --   prefijo 351 555-xxxx (no asignado) y los clientes llevan la etiqueta "demo".
@@ -103,6 +105,9 @@ begin
     c := c || v_id;
   end loop;
 
+  -- Caja del día abierta: los cobros y gastos en efectivo entran en el arqueo.
+  perform public.open_cash_register(v_tenant, 5000);
+
   -- ---------------------------------------------------------------- Órdenes
   -- 1) Recién recibida
   perform public.create_repair_order(v_tenant, c[1], null,
@@ -161,6 +166,25 @@ begin
   update public.repair_orders set quoted_price = 55000 where id = o;
   perform public.change_repair_status(o, 'diagnosing', 'Placa con corrosión');
   perform public.change_repair_status(o, 'quote_sent', 'Presupuesto por WhatsApp');
+
+  -- ---------------------------------------------------------------- Finanzas
+  -- Venta de mostrador (descuenta stock y queda cobrada)
+  perform public.create_sale(v_tenant, c[3],
+    jsonb_build_array(jsonb_build_object('product_id', p[7], 'quantity', 2, 'unit_price', 4500),
+                      jsonb_build_object('description', 'Colocación de vidrio templado', 'quantity', 1, 'unit_price', 2000)),
+    v_cash, 'Venta demo', gen_random_uuid()::text);
+
+  -- Compra al proveedor pagada por transferencia (ingresa stock y genera el gasto)
+  perform public.register_purchase(v_tenant, v_supplier,
+    jsonb_build_array(jsonb_build_object('product_id', p[5], 'quantity', 3, 'unit_cost', 9000)),
+    current_date, 'FC-A-0001 (demo)', null, v_transfer);
+
+  -- Gastos del negocio y un retiro personal
+  insert into public.expenses (tenant_id, category, description, amount, method_id, created_by) values
+    (v_tenant, 'rent', 'Alquiler del local (demo)', 180000, v_transfer, v_user),
+    (v_tenant, 'transport', 'Cadete (demo)', 3500, v_cash, v_user);
+  insert into public.expenses (tenant_id, category, scope, description, amount, method_id, created_by)
+  values (v_tenant, 'withdrawal', 'personal', 'Retiro del dueño (demo)', 20000, v_transfer, v_user);
 
   raise notice 'Negocio demo creado: % (dueño %)', v_tenant, v_owner_email;
 end;
