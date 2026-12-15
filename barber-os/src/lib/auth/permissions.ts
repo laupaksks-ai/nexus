@@ -48,7 +48,7 @@ export const PERMISSIONS = {
   "appointments:manage_own": ["owner", "manager", "barber"],
   "customers:view": FRONT_DESK,
   "customers:view_own": ["owner", "manager", "barber"],
-  "customers:manage": FRONT_DESK,
+  "customers:manage": ALL, // el barbero da de alta walk-ins; RLS limita su edición a sus clientes
   "customers:export": MANAGEMENT,
 } as const satisfies Record<string, readonly Role[]>;
 
