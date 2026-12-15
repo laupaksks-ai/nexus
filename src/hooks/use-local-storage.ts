@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-const EVENT = "vetguard:local-storage";
+const EVENT = "nexus:local-storage";
 const noop = () => () => {};
 
 function subscribe(cb: () => void) {

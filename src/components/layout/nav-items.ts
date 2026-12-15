@@ -1,63 +1,40 @@
-import {
-  BarChart3,
-  Bell,
-  BookOpenCheck,
-  BrainCircuit,
-  CalendarDays,
-  ClipboardCheck,
-  FileText,
-  LayoutDashboard,
-  Map,
-  PawPrint,
-  ScanLine,
-  Settings,
-  Siren,
-  Tractor,
-  WifiOff,
-  type LucideIcon,
-} from "lucide-react";
+import { LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
+import type { Permission } from "@/lib/auth/permissions";
 
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  badge?: "alerts";
+  /** Permiso necesario para ver el acceso (la página lo vuelve a exigir). */
+  permission: Permission;
 }
 
+/**
+ * Menú principal. Solo figuran los módulos ya disponibles: no hay accesos a
+ * pantallas inexistentes. Se completa a medida que avanza el roadmap.
+ */
 export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Operación",
-    items: [
-      { href: "/dashboard", label: "Panel principal", icon: LayoutDashboard },
-      { href: "/animals", label: "Animales", icon: PawPrint },
-      { href: "/inspections", label: "Inspecciones", icon: ClipboardCheck },
-      { href: "/incidents", label: "Casos sanitarios", icon: Siren },
-      { href: "/alerts", label: "Alertas", icon: Bell, badge: "alerts" },
-      { href: "/calendar", label: "Calendario sanitario", icon: CalendarDays },
-    ],
+    items: [{ href: "/dashboard", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:read" }],
   },
   {
-    label: "Inteligencia",
+    label: "Administración",
     items: [
-      { href: "/intelligence", label: "VETGUARD Intelligence", icon: BrainCircuit },
-      { href: "/statistics", label: "Estadísticas y tendencias", icon: BarChart3 },
-      { href: "/map", label: "Mapa sanitario", icon: Map },
-    ],
-  },
-  {
-    label: "Recursos",
-    items: [
-      { href: "/establishments", label: "Establecimientos", icon: Tractor },
-      { href: "/biosecurity", label: "Bioseguridad", icon: BookOpenCheck },
-      { href: "/reports", label: "Informes", icon: FileText },
-    ],
-  },
-  {
-    label: "Campo",
-    items: [
-      { href: "/field", label: "Modo campo (sin conexión)", icon: WifiOff },
-      { href: "/scan", label: "Escanear QR o caravana", icon: ScanLine },
-      { href: "/settings", label: "Configuración", icon: Settings },
+      { href: "/settings/members", label: "Empleados", icon: Users, permission: "dashboard:read" },
+      { href: "/settings", label: "Configuración", icon: Settings, permission: "dashboard:read" },
     ],
   },
 ];
+
+/** Accesos de la barra inferior en el celular (máximo 5). */
+export const BOTTOM_NAV: (NavItem & { primary?: boolean })[] = [
+  { href: "/dashboard", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:read" },
+  { href: "/settings/members", label: "Equipo", icon: Users, permission: "dashboard:read" },
+  { href: "/settings", label: "Ajustes", icon: Settings, permission: "dashboard:read" },
+];
+
+export function isActive(pathname: string, href: string) {
+  if (href === "/settings") return pathname === "/settings" || (pathname.startsWith("/settings/") && !pathname.startsWith("/settings/members"));
+  return pathname === href || pathname.startsWith(`${href}/`);
+}

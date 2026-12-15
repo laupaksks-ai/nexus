@@ -1,6 +1,6 @@
 /** Utilidades de fechas "de calendario" (YYYY-MM-DD) en la zona horaria de la organización. */
 
-export function todayIn(timeZone = "America/Argentina/Buenos_Aires", now = new Date()): string {
+export function todayIn(timeZone = "America/Argentina/Cordoba", now = new Date()): string {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   } catch {

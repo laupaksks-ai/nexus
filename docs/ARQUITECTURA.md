@@ -1,0 +1,203 @@
+# NEXUS REPAIR 2.0 — Plan de arquitectura y desarrollo
+
+> Documento vivo. Se actualiza al cerrar cada fase. Última actualización: Fase 1.
+
+## 1. Diagnóstico del repositorio (punto de partida)
+
+| Aspecto | Estado encontrado |
+| --- | --- |
+| Producto existente | **VETGUARD** (gestión sanitaria animal), en `main`. Producto distinto a NEXUS REPAIR. |
+| Framework | Next.js **16.5** (App Router, `proxy.ts`, Server Actions, `PageProps`/`LayoutProps` globales), React 19.3, TypeScript estricto. |
+| Estilos | Tailwind CSS 4 + componentes Radix (estilo shadcn), Motion para microinteracciones. |
+| Datos | Supabase (Postgres + Auth + Storage) con RLS en todas las tablas, funciones `security definer`, triggers de auditoría. |
+| Validación | Zod 4. |
+| IA | `@anthropic-ai/sdk` + alternativa Gemini solo para pruebas. |
+| PDF / gráficos | `@react-pdf/renderer`, Recharts 3. |
+| Tests | Vitest: unitarios y una suite de RLS contra Postgres real (shim mínimo de Supabase). |
+| Entorno de esta sesión | Node 22, Postgres 16 local (para tests), sin credenciales de Supabase, WhatsApp ni Mercado Pago. |
+
+**Decisión:** NEXUS REPAIR se construye en la rama de trabajo **reutilizando la infraestructura probada** de VETGUARD
+(cliente Supabase SSR, resolución segura del tenant activo, patrón `authorize()` + RLS, kit de UI, animaciones,
+manejo de errores, harness de tests de base de datos) y **reemplazando todo el dominio veterinario**. VETGUARD queda
+intacto en `main` y en el historial de git; nada se pierde.
+
+No se reutilizan las migraciones de VETGUARD: NEXUS usa un esquema nuevo. **Debe instalarse en un proyecto de
+Supabase nuevo** (las tablas `profiles` y `audit_logs` chocarían con una base de VETGUARD).
+
+## 2. Arquitectura
+
+```
+Navegador (móvil / escritorio)
+   │  Server Components + Server Actions (sesión en cookies httpOnly)
+   ▼
+Next.js 16 (Vercel, runtime Node.js)
+   ├─ proxy.ts ............ refresco de sesión + protección gruesa de rutas
+   ├─ lib/auth ............ getTenantContext(): usuario → membresía → tenant activo (cookie validada)
+   │                        authorize(permiso): control en servidor (primera barrera)
+   ├─ modules/<dominio> ... server actions + componentes cliente por módulo
+   ├─ server/<dominio> .... consultas solo-servidor (cliente con JWT del usuario ⇒ RLS)
+   ├─ app/api ............. webhooks (Mercado Pago, WhatsApp), PDF, portal, cron de automatizaciones
+   └─ server/integrations . adaptadores: IA (Anthropic), WhatsApp Cloud API, Mercado Pago
+   ▼
+Supabase
+   ├─ Postgres: RLS por tenant + permisos granulares (segunda barrera, autoritativa)
+   │            funciones transaccionales (stock, pagos, estados) con verificación de permisos
+   ├─ Auth: email + contraseña, confirmación por correo
+   └─ Storage: bucket privado, rutas por tenant, URLs firmadas
+```
+
+### Principios
+
+1. **La base de datos es la autoridad.** Toda tabla de negocio lleva `tenant_id`; RLS usa
+   `has_permission(tenant_id, 'permiso')`. El servidor repite el control para dar mensajes claros, pero nunca es la única barrera.
+2. **El tenant nunca viene del cliente.** La cookie solo *sugiere* el tenant activo; se valida contra `tenant_members` leído con el JWT del usuario.
+3. **Operaciones críticas = funciones SQL transaccionales.** Descontar stock, revertirlo, registrar pagos, cambiar estados,
+   entregar equipos: una sola transacción, con bloqueo de fila y verificación de permisos dentro de la función.
+4. **Columnas derivadas protegidas.** `products.stock`, `repair_orders.parts_cost`, `status`, etc. no se pueden
+   actualizar directamente (privilegios por columna); solo cambian a través de las funciones.
+5. **Historial inmutable.** Movimientos de stock, historial de estados, pagos (se anulan con motivo, no se borran) y auditoría.
+6. **Clave de servicio solo donde no hay usuario:** webhooks, worker de automatizaciones y lecturas del portal público
+   (estas últimas preferentemente por funciones `security definer` con token hasheado, sin clave de servicio).
+7. **Integraciones honestas.** Sin credenciales, la integración se muestra como *no configurada*; nunca se simula una respuesta.
+
+## 3. Multi-tenancy, roles y permisos
+
+- `tenants` (negocio) ← `tenant_members` (usuario, rol, estado) → `profiles` (1:1 con `auth.users`).
+- `roles` del sistema (`tenant_id` nulo): **owner** (Propietario), **admin** (Administrador), **technician** (Técnico),
+  **receptionist** (Recepcionista), **accountant** (Contador). Preparado para roles personalizados por tenant.
+- `permissions` (catálogo) + `role_permissions`. La matriz en `src/lib/auth/permissions.ts` es **idéntica** a la sembrada en SQL;
+  un test verifica que no diverjan.
+
+| Permiso | Propietario | Admin | Técnico | Recepción | Contador |
+| --- | :-: | :-: | :-: | :-: | :-: |
+| dashboard:read | ✔ | ✔ | ✔ | ✔ | ✔ |
+| customers:read / write | ✔ | ✔ | lee | ✔ | lee |
+| customers:delete | ✔ | ✔ | | | |
+| repairs:read / write | ✔ | ✔ | ✔ | ✔ | lee |
+| repairs:delete | ✔ | ✔ | | | |
+| repairs:deliver_with_debt | ✔ | ✔ | | | |
+| inventory:read | ✔ | ✔ | ✔ | ✔ | ✔ |
+| inventory:write / adjust | ✔ | ✔ | | | |
+| warranties:read / write | ✔ | ✔ | ✔ | ✔ | lee |
+| finance:read | ✔ | ✔ | | | ✔ |
+| payments:register / cash:operate | ✔ | ✔ | | ✔ | |
+| expenses:write | ✔ | ✔ | | | ✔ |
+| automations:manage / marketing:manage | ✔ | ✔ | | | |
+| messages:send | ✔ | ✔ | ✔ | ✔ | |
+| ai:use | ✔ | ✔ | ✔ | | ✔ |
+| reports:read | ✔ | ✔ | | | ✔ |
+| audit:read | ✔ | ✔ | | | ✔ |
+| members:manage / settings:manage | ✔ | ✔ | | | |
+| billing:manage | ✔ | | | | |
+
+- **Estado de la suscripción:** `tenant_access(tenant)` devuelve `full` o `read_only`. Con prueba vencida o suscripción
+  vencida fuera del período de gracia, el negocio sigue pudiendo **leer y exportar** sus datos, pero no escribir.
+- **Super Admin** (`platform_admins`): ve métricas agregadas de la plataforma por funciones dedicadas.
+  **No** tiene acceso libre a datos de clientes: el acceso de soporte requiere un permiso explícito del negocio
+  (`support_access_grants`, con motivo y vencimiento) y queda auditado.
+
+## 4. Esquema de base de datos
+
+Migraciones versionadas en `supabase/migrations/` (y `supabase/instalar-todo.sql` para el SQL Editor).
+
+| Migración | Contenido |
+| --- | --- |
+| `0001_foundation` | perfiles, tenants, contadores, permisos/roles, miembros, invitaciones, planes, suscripciones (prueba de 7 días), ajustes de plataforma, super admins, auditoría genérica |
+| `0002_operations` | clientes (CRM), dispositivos, órdenes de reparación, historial de estados, fotos, repuestos usados, categorías, proveedores, productos, movimientos de stock, compras, políticas de garantía, garantías, reclamos |
+| `0003_finance` | métodos de pago, cajas, pagos, egresos, ventas de mostrador, libro de movimientos (`financial_transactions`), saldos de órdenes |
+| `0004_storage` | bucket privado `nexus` con políticas por tenant |
+| Fase 4 | `automation_rules`, `automation_jobs`, `message_templates`, `message_logs`, `notifications`, `portal_tokens` |
+| Fase 5 | `ai_usage_logs`, conversaciones |
+| Fase 6 | `subscription_payments`, `billing_events` (idempotencia de webhooks), `support_tickets`, `support_access_grants` |
+| Marketing | `coupons`, `coupon_redemptions`, `customer_referrals`, `campaigns` |
+
+### Reglas de dinero (para no mezclar conceptos)
+
+| Concepto | Cálculo |
+| --- | --- |
+| **Facturación** | Importe final de las reparaciones *entregadas* en el período + ventas de mostrador. (Devengado: no depende de cuándo se cobró.) |
+| **Costo de materiales** | Costo de los repuestos de esas reparaciones / ventas (costo al momento de usarlos). |
+| **Gastos operativos** | Egresos del negocio (alcance `business`) del período. Los personales se registran aparte y no afectan la ganancia. |
+| **Ganancia estimada** | Facturación − materiales − gastos operativos. |
+| **Dinero en caja** | Apertura + pagos en efectivo − egresos en efectivo de la caja abierta. |
+| **Cobrado** | Suma de pagos no anulados (todos los medios). Varios pagos parciales de una orden **no** se suman a la facturación: la orden factura una sola vez. |
+| **Deuda** | Importe de la orden − pagos no anulados. |
+
+La entrega de un equipo con saldo pendiente se **rechaza en la base de datos** salvo autorización explícita de alguien con
+`repairs:deliver_with_debt`, que queda registrada.
+
+## 5. Riesgos de seguridad identificados y mitigación
+
+| Riesgo | Mitigación |
+| --- | --- |
+| Acceso cruzado entre negocios cambiando un ID en la URL o en la API | RLS en todas las tablas; IDs UUID; tests de aislamiento; el tenant nunca se toma del cliente. |
+| Escalada de privilegios (un técnico ve finanzas) | Permisos granulares en RLS y en servidor; tests por rol. |
+| Manipular stock o importes desde el cliente | Columnas derivadas sin privilegio de UPDATE; cambios solo por funciones transaccionales. |
+| Enumeración de órdenes en el portal | Token aleatorio de 32 bytes, guardado como hash SHA-256, con vencimiento y revocación; rate limit; respuesta idéntica ante token inválido o vencido. |
+| Webhooks falsos de pago | Validación de firma `x-signature` de Mercado Pago + consulta del estado real del pago a la API + idempotencia por `event id`. Nunca se activa una suscripción por el regreso del navegador. |
+| Secretos expuestos | Solo `NEXT_PUBLIC_SUPABASE_URL/ANON_KEY` llegan al navegador; `server-only` en módulos con claves; `.env*` ignorado. |
+| Datos sensibles (IMEI, teléfonos) | IMEI opcional; nunca se guardan contraseñas/patrones de desbloqueo (campo inexistente); el portal no muestra IMEI ni diagnósticos internos. |
+| IA que inventa cifras o modifica datos | Herramientas de solo lectura con alcance del tenant y permisos del usuario; acciones que escriben requieren confirmación explícita; la respuesta cita los datos usados. |
+| Super Admin curioso | Sin políticas RLS que le den acceso a datos de negocios; acceso de soporte por concesión temporal y auditada. |
+| Abuso / fuerza bruta | Rate limiting en login, portal, IA y webhooks; límites por plan. |
+| Archivos maliciosos | Bucket privado, validación del tipo real por firma, tamaño máximo, rutas `tenant_id/...`. |
+
+## 6. Estructura de carpetas
+
+```
+src/
+  app/
+    (auth)/                 login, registro, recuperación
+    (app)/                  panel del negocio (requiere tenant)
+      dashboard/ repairs/ customers/ inventory/ finance/ warranties/
+      automations/ marketing/ ai/ reports/ settings/
+    (admin)/admin/          panel Super Admin
+    portal/[token]/         portal público del cliente
+    api/                    webhooks, PDF, cron
+  components/ ui/ shared/ layout/ motion/ brand/ charts/
+  lib/        auth/ supabase/ validation/ format, dates, errors, env
+  modules/    <dominio>/actions.ts + formularios y vistas cliente
+  server/     <dominio>.ts consultas solo-servidor; integrations/
+supabase/migrations/        esquema versionado
+tests/unit  tests/db        lógica pura y RLS/transacciones sobre Postgres real
+docs/                       arquitectura, integraciones, despliegue
+```
+
+## 7. Roadmap técnico
+
+| Fase | Alcance | Criterio de cierre |
+| --- | --- | --- |
+| **1 — Fundación** | Arquitectura, esquema completo de operaciones y finanzas, RLS, funciones transaccionales, auth, onboarding con prueba gratuita, sistema de diseño negro/rojo, shell responsive, equipo e invitaciones, auditoría | Migraciones aplican limpio; tests de RLS, permisos, stock y pagos en verde; typecheck, lint y build OK |
+| **2 — Operación** | Dashboard con datos reales, Clientes/CRM, Reparaciones (estados, fotos, repuestos, comprobantes PDF), Inventario, Garantías | Flujos probados end-to-end |
+| **3 — Finanzas** | Caja, pagos parciales, egresos, ventas, reportes y exportación | Cálculos verificados por tests |
+| **4 — Automatizaciones** | Motor de eventos, cola con reintentos e idempotencia, WhatsApp Cloud API, notificaciones, portal del cliente | Cola probada; integración real o marcada "no configurada" |
+| **5 — IA** | Nexus AI con herramientas de solo lectura, límites de consumo, informes | Tests de aislamiento de herramientas |
+| **6 — SaaS** | Super Admin, planes, límites, Mercado Pago (suscripciones + webhooks) | Webhooks validados e idempotentes |
+| **7 — Lanzamiento** | Auditoría de seguridad, E2E, rendimiento, documentación, despliegue | Checklist de lanzamiento |
+
+## 8. Estado de avance
+
+### Fase 1 — Fundación: terminada (2026-12-15)
+
+**Verificado:**
+
+- Las 4 migraciones aplican limpio en una base nueva. Ninguna tabla de `public` queda sin RLS.
+- `npm run typecheck`, `npm run lint` y `npm run build` pasan sin errores.
+- 61 tests en verde:
+  - 30 unitarios.
+  - 32 de base de datos, que incluyen el aislamiento entre negocios y la paridad de permisos y de normalización de teléfonos entre SQL y TypeScript.
+
+**Correcciones hechas durante el cierre:**
+
+- `guard_tenant_members` pasó a SECURITY INVOKER. Como SECURITY DEFINER, nunca aplicaba las reglas de jerarquía.
+- Normalización de teléfonos argentinos (0, 15, +54 9) idéntica en SQL y TypeScript.
+- `money()` interpreta "12.500" como doce mil quinientos (formato es-AR).
+- Los correos con espacios al pegarlos ahora se recortan antes de validar.
+- Los días restantes de la suscripción se calculan una sola vez, en el contexto del servidor.
+- Se quitaron dependencias y cabeceras que solo usaba VETGUARD. La política de permisos del navegador ahora solo habilita la cámara.
+
+**Falta, y no se declara terminado:**
+
+- El esquema no se probó contra un proyecto de Supabase real; solo contra Postgres 16 con el shim `tests/db/supabase-shim.sql`. Antes de producción hay que aplicar `instalar-todo.sql` en un proyecto nuevo y recorrer el flujo de alta, invitación y cambio de rol.
+- El flujo de la interfaz no tiene tests E2E (Fase 7).
+- Faltan los datos de demostración (`supabase/seed-demo.sql`). Se crean en la Fase 2 junto con las pantallas que los muestran, separados de las migraciones de producción.

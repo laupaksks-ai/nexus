@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Todas las rutas de la app son por usuario y organización (auth + RLS):
+  // Todas las rutas de la app son por usuario y negocio (auth + RLS):
   // se renderizan dinámicamente.
   poweredByHeader: false,
   experimental: {
@@ -17,16 +17,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Cámara (fotos, QR, caravanas), micrófono (dictado) y GPS (inspecciones): solo este origen.
-          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=()" },
-        ],
-      },
-      {
-        source: "/sw.js",
-        headers: [
-          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
-          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Service-Worker-Allowed", value: "/" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+          // Cámara solo para fotos del equipo en reparación, desde este origen. Nada más.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
         ],
       },
     ];

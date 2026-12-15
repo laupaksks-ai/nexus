@@ -1,5 +1,5 @@
 /**
- * Sistema de movimiento de VETGUARD: una sola fuente de curvas, duraciones y
+ * Sistema de movimiento de NEXUS REPAIR: una sola fuente de curvas, duraciones y
  * resortes para que toda la app se mueva igual. Mismos valores que las
  * variables CSS de globals.css (--ease-out, --ease-in-out, --ease-drawer).
  *

@@ -1,33 +1,45 @@
--- VETGUARD: las 9 migraciones en un solo archivo, para pegar UNA vez en Supabase → SQL Editor → Run.
--- Usalo solo si en Table Editor no aparecen todavía tablas como 'animals'.
+-- NEXUS REPAIR — instalador completo (generado: concatena supabase/migrations en orden).
+-- Pegalo en el SQL Editor de un proyecto de Supabase NUEVO. No lo edites a mano:
+-- regeneralo con: npm run sql:bundle
 
--- ===== supabase/migrations/20261211000001_core.sql =====
+-- ═══ 20261215000001_foundation.sql ═══
 -- =============================================================================
--- VETGUARD — Núcleo: perfiles, organizaciones, membresías, roles, invitaciones
--- =============================================================================
+-- NEXUS REPAIR 2.0 — 0001 Fundación
+-- Perfiles, plataforma (super admin, ajustes, planes), tenants, roles y
+-- permisos granulares, membresías, invitaciones, suscripciones y auditoría.
+--
 -- Modelo de seguridad
---   * Cada fila de negocio lleva org_id (organización / dependencia).
---   * Row Level Security habilitada en todas las tablas de `public`.
---   * Los helpers de membresía son SECURITY DEFINER (evitan recursión de RLS).
---   * Roles: admin (Administrador), supervisor, inspector, viewer (Consulta).
+--   * Toda fila de negocio lleva tenant_id.
+--   * RLS en todas las tablas. Las políticas usan my_tenants('permiso'), que
+--     devuelve los tenants donde el usuario autenticado tiene ese permiso
+--     (se evalúa una vez por consulta, no por fila).
+--   * Escribir requiere además que el tenant tenga acceso 'full' (suscripción
+--     o prueba vigente): my_writable_tenants('permiso').
+--   * Las funciones SECURITY DEFINER validan permisos explícitamente.
 -- =============================================================================
 
-create extension if not exists pgcrypto;
-
-create type public.org_role as enum ('admin', 'supervisor', 'inspector', 'viewer');
+create schema if not exists extensions;
 
 -- ---------------------------------------------------------------------------
--- updated_at genérico
+-- Utilidades
 -- ---------------------------------------------------------------------------
 create or replace function public.set_updated_at()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
+returns trigger language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
   return new;
 end;
+$$;
+
+/** Token aleatorio de 64 caracteres hex (244 bits de entropía). */
+create or replace function public.random_token()
+returns text language sql volatile set search_path = '' as $$
+  select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+$$;
+
+create or replace function public.hash_token(p_token text)
+returns text language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -37,23 +49,18 @@ create table public.profiles (
   id          uuid primary key references auth.users (id) on delete cascade,
   email       text,
   full_name   text check (char_length(full_name) <= 120),
-  professional_id text check (char_length(professional_id) <= 60), -- matrícula u otra credencial (opcional)
+  phone       text check (char_length(phone) <= 40),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
-
 create trigger profiles_updated_at before update on public.profiles
   for each row execute function public.set_updated_at();
 
 create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.profiles (id, email, full_name)
-  values (new.id, new.email, nullif(new.raw_user_meta_data ->> 'full_name', ''))
+  values (new.id, new.email, nullif(left(new.raw_user_meta_data ->> 'full_name', 120), ''))
   on conflict (id) do nothing;
   return new;
 end;
@@ -64,2228 +71,2346 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- ---------------------------------------------------------------------------
--- Organizaciones (establecimiento, dependencia, clínica, municipio…)
+-- Plataforma NEXUS: super administradores y ajustes globales
+-- (solo se modifican con la clave de servicio / SQL Editor)
 -- ---------------------------------------------------------------------------
-create table public.organizations (
+create table public.platform_admins (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+
+create or replace function public.is_platform_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.platform_admins where user_id = auth.uid());
+$$;
+
+create table public.platform_settings (
+  key         text primary key,
+  value       jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+
+insert into public.platform_settings (key, value) values
+  ('trial_days', '7'),
+  ('grace_days', '5'),
+  ('trial_plan_code', '"pro"'),
+  ('max_tenants_per_user', '5');
+
+create or replace function public.platform_setting(p_key text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select value from public.platform_settings where key = p_key;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Planes de suscripción (configurables desde el panel Super Admin)
+-- El precio 0 significa "sin precio configurado": no se puede contratar.
+-- limits: null en una clave = ilimitado.
+-- ---------------------------------------------------------------------------
+create table public.subscription_plans (
+  id           uuid primary key default gen_random_uuid(),
+  code         text not null unique check (code ~ '^[a-z0-9_]{2,30}$'),
+  name         text not null check (char_length(name) between 2 and 60),
+  description  text check (char_length(description) <= 500),
+  price        numeric(12, 2) not null default 0 check (price >= 0),
+  currency     text not null default 'ARS' check (currency ~ '^[A-Z]{3}$'),
+  billing_interval text not null default 'month' check (billing_interval in ('month')),
+  limits       jsonb not null default '{}'::jsonb,
+  features     text[] not null default '{}',
+  is_active    boolean not null default true,
+  is_public    boolean not null default true,
+  sort_order   integer not null default 0,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create trigger subscription_plans_updated_at before update on public.subscription_plans
+  for each row execute function public.set_updated_at();
+
+insert into public.subscription_plans (code, name, description, limits, features, sort_order) values
+  ('starter', 'Starter', 'Para técnicos independientes.',
+   '{"max_users": 2, "max_repairs_month": 150, "storage_mb": 1024, "ai_queries_month": 100, "max_automations": 3}',
+   array['repairs', 'customers', 'inventory', 'finance', 'warranties', 'portal'], 1),
+  ('pro', 'Pro', 'Para servicios técnicos en crecimiento.',
+   '{"max_users": 5, "max_repairs_month": 600, "storage_mb": 5120, "ai_queries_month": 500, "max_automations": 15}',
+   array['repairs', 'customers', 'inventory', 'finance', 'warranties', 'portal', 'automations', 'whatsapp', 'ai', 'marketing', 'reports'], 2),
+  ('business', 'Business', 'Para empresas con empleados y múltiples operaciones.',
+   '{"max_users": 25, "max_repairs_month": null, "storage_mb": 20480, "ai_queries_month": 2000, "max_automations": null}',
+   array['repairs', 'customers', 'inventory', 'finance', 'warranties', 'portal', 'automations', 'whatsapp', 'ai', 'marketing', 'reports', 'audit'], 3);
+
+-- ---------------------------------------------------------------------------
+-- Tenants (cada negocio)
+-- ---------------------------------------------------------------------------
+create table public.tenants (
   id          uuid primary key default gen_random_uuid(),
   name        text not null check (char_length(name) between 2 and 80),
   slug        text not null unique check (slug ~ '^[a-z0-9]([a-z0-9-]{1,46}[a-z0-9])$'),
-  kind        text check (char_length(kind) <= 60),
-  region      text check (char_length(region) <= 120),
-  timezone    text not null default 'America/Argentina/Buenos_Aires',
+  legal_name  text check (char_length(legal_name) <= 120),
+  tax_id      text check (char_length(tax_id) <= 20),
+  phone       text check (char_length(phone) <= 40),
+  email       text check (char_length(email) <= 120),
+  address     text check (char_length(address) <= 200),
+  city        text check (char_length(city) <= 80),
+  province    text check (char_length(province) <= 80),
+  country     text not null default 'AR' check (country ~ '^[A-Z]{2}$'),
+  currency    text not null default 'ARS' check (currency ~ '^[A-Z]{3}$'),
+  timezone    text not null default 'America/Argentina/Cordoba' check (char_length(timezone) <= 60),
+  order_prefix text not null default 'OT' check (order_prefix ~ '^[A-Z0-9]{1,6}$'),
+  receipt_terms text check (char_length(receipt_terms) <= 4000),
   is_demo     boolean not null default false,
-  alerts_refreshed_at timestamptz,
+  status      text not null default 'active' check (status in ('active', 'suspended')),
+  suspended_reason text check (char_length(suspended_reason) <= 500),
   created_by  uuid references auth.users (id) on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
-
-create trigger organizations_updated_at before update on public.organizations
+create trigger tenants_updated_at before update on public.tenants
   for each row execute function public.set_updated_at();
 
-create table public.memberships (
-  org_id      uuid not null references public.organizations (id) on delete cascade,
-  user_id     uuid not null references auth.users (id) on delete cascade,
-  role        public.org_role not null default 'viewer',
-  created_at  timestamptz not null default now(),
-  primary key (org_id, user_id)
-);
-create index memberships_user_idx on public.memberships (user_id);
-
--- Contadores por organización (códigos legibles: VG-0001, CASO-0001…)
-create table public.org_counters (
-  org_id  uuid not null references public.organizations (id) on delete cascade,
-  key     text not null,
-  value   bigint not null default 0,
-  primary key (org_id, key)
+-- Contadores por tenant (números de orden, ventas, compras…)
+create table public.tenant_counters (
+  tenant_id  uuid not null references public.tenants (id) on delete cascade,
+  key        text not null,
+  value      bigint not null default 0,
+  primary key (tenant_id, key)
 );
 
-create or replace function public.next_counter(p_org uuid, p_key text)
-returns bigint
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v bigint;
+create or replace function public.next_counter(p_tenant uuid, p_key text)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare v bigint;
 begin
-  insert into public.org_counters (org_id, key, value) values (p_org, p_key, 1)
-  on conflict (org_id, key) do update set value = public.org_counters.value + 1
+  insert into public.tenant_counters (tenant_id, key, value) values (p_tenant, p_key, 1)
+  on conflict (tenant_id, key) do update set value = public.tenant_counters.value + 1
   returning value into v;
   return v;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Helpers de membresía (SECURITY DEFINER)
+-- Permisos y roles
 -- ---------------------------------------------------------------------------
-create or replace function public.is_org_member(p_org uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
+create table public.permissions (
+  key          text primary key check (key ~ '^[a-z_]+:[a-z_]+$'),
+  module       text not null,
+  description  text not null
+);
+
+insert into public.permissions (key, module, description) values
+  ('dashboard:read',            'dashboard',   'Ver el panel principal'),
+  ('customers:read',            'customers',   'Ver clientes'),
+  ('customers:write',           'customers',   'Crear y editar clientes'),
+  ('customers:delete',          'customers',   'Eliminar o archivar clientes'),
+  ('repairs:read',              'repairs',     'Ver reparaciones'),
+  ('repairs:write',             'repairs',     'Crear y gestionar reparaciones, cambiar estados y usar repuestos'),
+  ('repairs:delete',            'repairs',     'Eliminar reparaciones (procedimiento controlado)'),
+  ('repairs:deliver_with_debt', 'repairs',     'Autorizar la entrega de un equipo con saldo pendiente'),
+  ('inventory:read',            'inventory',   'Ver inventario'),
+  ('inventory:write',           'inventory',   'Crear y editar productos, proveedores y compras'),
+  ('inventory:adjust',          'inventory',   'Ajustar stock manualmente'),
+  ('warranties:read',           'warranties',  'Ver garantías'),
+  ('warranties:write',          'warranties',  'Gestionar garantías y reclamos'),
+  ('finance:read',              'finance',     'Ver finanzas, ganancias y reportes financieros'),
+  ('payments:register',         'finance',     'Registrar pagos y ventas'),
+  ('payments:void',             'finance',     'Anular pagos'),
+  ('expenses:write',            'finance',     'Registrar egresos'),
+  ('cash:operate',              'finance',     'Abrir y cerrar caja'),
+  ('automations:manage',        'automations', 'Configurar automatizaciones e integraciones'),
+  ('messages:send',             'messages',    'Enviar mensajes a clientes'),
+  ('marketing:manage',          'marketing',   'Gestionar campañas, cupones y referidos'),
+  ('ai:use',                    'ai',          'Usar Nexus AI'),
+  ('reports:read',              'reports',     'Ver y exportar reportes'),
+  ('audit:read',                'settings',    'Ver la auditoría'),
+  ('members:manage',            'settings',    'Gestionar empleados y permisos'),
+  ('settings:manage',           'settings',    'Configurar el negocio'),
+  ('billing:manage',            'settings',    'Gestionar la suscripción y los pagos a NEXUS');
+
+create table public.roles (
+  id           uuid primary key default gen_random_uuid(),
+  tenant_id    uuid references public.tenants (id) on delete cascade, -- null = rol del sistema
+  key          text not null check (key ~ '^[a-z_]{2,30}$'),
+  name         text not null check (char_length(name) between 2 and 40),
+  description  text check (char_length(description) <= 300),
+  is_system    boolean not null default false,
+  rank         integer not null default 0, -- mayor = más privilegios (para impedir escaladas)
+  created_at   timestamptz not null default now()
+);
+create unique index roles_system_key on public.roles (key) where tenant_id is null;
+create unique index roles_tenant_key on public.roles (tenant_id, key) where tenant_id is not null;
+
+create table public.role_permissions (
+  role_id         uuid not null references public.roles (id) on delete cascade,
+  permission_key  text not null references public.permissions (key) on delete cascade,
+  primary key (role_id, permission_key)
+);
+
+insert into public.roles (key, name, description, is_system, rank) values
+  ('owner',        'Propietario',   'Control total del negocio, incluida la suscripción.', true, 100),
+  ('admin',        'Administrador', 'Gestiona todo el negocio salvo la suscripción.', true, 80),
+  ('accountant',   'Contador',      'Consulta finanzas, reportes y auditoría; registra egresos.', true, 40),
+  ('receptionist', 'Recepcionista', 'Registra clientes, órdenes, pagos y opera la caja.', true, 30),
+  ('technician',   'Técnico',       'Gestiona reparaciones, diagnósticos y repuestos utilizados.', true, 30);
+
+insert into public.role_permissions (role_id, permission_key)
+select r.id, p.key from public.roles r cross join public.permissions p where r.key = 'owner' and r.tenant_id is null;
+
+insert into public.role_permissions (role_id, permission_key)
+select r.id, p.key from public.roles r cross join public.permissions p
+where r.key = 'admin' and r.tenant_id is null and p.key <> 'billing:manage';
+
+insert into public.role_permissions (role_id, permission_key)
+select r.id, k from public.roles r,
+  unnest(array['dashboard:read', 'customers:read', 'repairs:read', 'repairs:write', 'inventory:read',
+               'warranties:read', 'warranties:write', 'messages:send', 'ai:use']) k
+where r.key = 'technician' and r.tenant_id is null;
+
+insert into public.role_permissions (role_id, permission_key)
+select r.id, k from public.roles r,
+  unnest(array['dashboard:read', 'customers:read', 'customers:write', 'repairs:read', 'repairs:write', 'inventory:read',
+               'warranties:read', 'warranties:write', 'payments:register', 'cash:operate', 'messages:send']) k
+where r.key = 'receptionist' and r.tenant_id is null;
+
+insert into public.role_permissions (role_id, permission_key)
+select r.id, k from public.roles r,
+  unnest(array['dashboard:read', 'customers:read', 'repairs:read', 'inventory:read', 'warranties:read',
+               'finance:read', 'expenses:write', 'reports:read', 'audit:read', 'ai:use']) k
+where r.key = 'accountant' and r.tenant_id is null;
+
+-- ---------------------------------------------------------------------------
+-- Miembros del negocio
+-- ---------------------------------------------------------------------------
+create table public.tenant_members (
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  role_id     uuid not null references public.roles (id),
+  status      text not null default 'active' check (status in ('active', 'disabled')),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (tenant_id, user_id)
+);
+create index tenant_members_user_idx on public.tenant_members (user_id);
+create trigger tenant_members_updated_at before update on public.tenant_members
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Suscripciones (una por tenant). Solo se escriben desde funciones del
+-- servidor (alta del tenant, webhooks de pago, Super Admin).
+-- access_until: hasta cuándo el negocio tiene acceso completo
+--   (fin de la prueba, o fin del período pago + días de gracia).
+-- ---------------------------------------------------------------------------
+create table public.subscriptions (
+  id                    uuid primary key default gen_random_uuid(),
+  tenant_id             uuid not null unique references public.tenants (id) on delete cascade,
+  plan_id               uuid not null references public.subscription_plans (id),
+  status                text not null check (status in ('trialing', 'active', 'past_due', 'expired', 'canceled', 'suspended')),
+  trial_ends_at         timestamptz,
+  current_period_start  timestamptz,
+  current_period_end    timestamptz,
+  access_until          timestamptz not null,
+  cancel_at_period_end  boolean not null default false,
+  provider              text check (provider in ('mercadopago')),
+  provider_subscription_id text,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+create unique index subscriptions_provider_idx on public.subscriptions (provider, provider_subscription_id) where provider_subscription_id is not null;
+create trigger subscriptions_updated_at before update on public.subscriptions
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Helpers de autorización (SECURITY DEFINER: evitan recursión de RLS)
+-- ---------------------------------------------------------------------------
+
+/** 'full' = puede operar; 'read_only' = prueba o suscripción vencida, o negocio suspendido. */
+create or replace function public.tenant_access(p_tenant uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select case
+    when t.status = 'suspended' then 'read_only'
+    when s.status = 'suspended' then 'read_only'
+    when s.access_until > now() then 'full'
+    else 'read_only'
+  end
+  from public.tenants t
+  left join public.subscriptions s on s.tenant_id = t.id
+  where t.id = p_tenant;
+$$;
+
+/** Tenants donde el usuario actual tiene el permiso (miembro activo). */
+create or replace function public.my_tenants(p_permission text)
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select m.tenant_id
+  from public.tenant_members m
+  join public.role_permissions rp on rp.role_id = m.role_id and rp.permission_key = p_permission
+  where m.user_id = auth.uid() and m.status = 'active';
+$$;
+
+/** Igual que my_tenants, pero solo si el tenant tiene acceso completo (puede escribir). */
+create or replace function public.my_writable_tenants(p_permission text)
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select t from public.my_tenants(p_permission) t where public.tenant_access(t) = 'full';
+$$;
+
+/** Tenants de los que el usuario es miembro activo. */
+create or replace function public.my_member_tenants()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select tenant_id from public.tenant_members where user_id = auth.uid() and status = 'active';
+$$;
+
+create or replace function public.has_permission(p_tenant uuid, p_permission text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.my_tenants(p_permission) t where t = p_tenant);
+$$;
+
+/** Para funciones transaccionales: valida permiso y estado de la suscripción. */
+create or replace function public.assert_can(p_tenant uuid, p_permission text)
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if not public.has_permission(p_tenant, p_permission) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if public.tenant_access(p_tenant) <> 'full' then
+    raise exception 'subscription_inactive' using errcode = '42501';
+  end if;
+end;
+$$;
+
+create or replace function public.member_rank(p_tenant uuid, p_user uuid)
+returns integer language sql stable security definer set search_path = '' as $$
+  select r.rank from public.tenant_members m join public.roles r on r.id = m.role_id
+  where m.tenant_id = p_tenant and m.user_id = p_user and m.status = 'active'
+    and p_tenant in (select public.my_member_tenants());
+$$;
+
+/** ¿Comparte el usuario actual algún negocio con p_user? (para ver nombres del equipo) */
+create or replace function public.shares_tenant_with(p_user uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
-    select 1 from public.memberships m
-    where m.org_id = p_org and m.user_id = auth.uid()
-  );
-$$;
-
-create or replace function public.has_org_role(p_org uuid, p_roles public.org_role[])
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.memberships m
-    where m.org_id = p_org and m.user_id = auth.uid() and m.role = any (p_roles)
-  );
-$$;
-
--- Puede registrar información (todos menos Consulta).
-create or replace function public.can_write(p_org uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select public.has_org_role(p_org, '{admin,supervisor,inspector}');
-$$;
-
--- Puede gestionar/corregir (Administrador y Supervisor).
-create or replace function public.can_manage(p_org uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select public.has_org_role(p_org, '{admin,supervisor}');
-$$;
-
-create or replace function public.shares_org_with(p_user uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.memberships a
-    join public.memberships b on a.org_id = b.org_id
+    select 1 from public.tenant_members a
+    join public.tenant_members b on b.tenant_id = a.tenant_id
     where a.user_id = auth.uid() and b.user_id = p_user
   );
 $$;
 
 -- ---------------------------------------------------------------------------
--- Invitaciones
+-- Reglas de integridad del equipo
+--   * Siempre queda al menos un Propietario activo.
+--   * Nadie asigna ni modifica a alguien con un rol de rango mayor al propio.
 -- ---------------------------------------------------------------------------
-create table public.invitations (
-  id           uuid primary key default gen_random_uuid(),
-  org_id       uuid not null references public.organizations (id) on delete cascade,
-  email        text not null check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  role         public.org_role not null default 'inspector',
-  token        uuid not null unique default gen_random_uuid(),
-  invited_by   uuid references auth.users (id) on delete set null default auth.uid(),
-  expires_at   timestamptz not null default now() + interval '7 days',
-  accepted_at  timestamptz,
-  created_at   timestamptz not null default now()
-);
-create unique index invitations_pending_unique on public.invitations (org_id, lower(email)) where accepted_at is null;
-
--- Nunca dejar una organización sin administrador.
-create or replace function public.protect_last_admin()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+-- SECURITY INVOKER a propósito: current_user distingue un cambio hecho por un
+-- usuario (rol authenticated, vía API) de uno hecho por funciones del sistema
+-- (create_tenant, accept_invitation) que corren como dueño.
+create or replace function public.guard_tenant_members()
+returns trigger language plpgsql set search_path = '' as $$
 declare
-  v_admins integer;
+  v_owner_role uuid := (select id from public.roles where key = 'owner' and tenant_id is null);
+  v_tenant uuid := coalesce(new.tenant_id, old.tenant_id);
+  v_actor_rank integer;
+  v_target_rank integer;
 begin
-  if old.role = 'admin' and (tg_op = 'DELETE' or new.role <> 'admin') then
-    if not exists (select 1 from public.organizations where id = old.org_id) then
-      return coalesce(new, old); -- la organización se está eliminando (cascade)
+  -- Rol válido para este tenant (del sistema o propio del tenant)
+  if tg_op in ('INSERT', 'UPDATE') and not exists (
+    select 1 from public.roles r where r.id = new.role_id and (r.tenant_id is null or r.tenant_id = new.tenant_id)
+  ) then
+    raise exception 'invalid_role';
+  end if;
+
+  if tg_op = 'UPDATE' and (new.tenant_id <> old.tenant_id or new.user_id <> old.user_id) then
+    raise exception 'member_immutable';
+  end if;
+
+  -- Controles de rango cuando lo hace un usuario (no el sistema / clave de servicio)
+  if current_user = 'authenticated' then
+    v_actor_rank := coalesce(public.member_rank(v_tenant, auth.uid()), 0);
+    if tg_op in ('UPDATE', 'DELETE') and old.user_id <> auth.uid() then
+      v_target_rank := (select rank from public.roles where id = old.role_id);
+      if v_target_rank > v_actor_rank then raise exception 'forbidden_rank'; end if;
     end if;
-    select count(*) into v_admins from public.memberships
-      where org_id = old.org_id and role = 'admin' and user_id <> old.user_id;
-    if v_admins = 0 then
-      raise exception 'last_admin' using errcode = 'P0001',
-        hint = 'La organización debe tener al menos un administrador.';
+    if tg_op in ('INSERT', 'UPDATE') then
+      if (select rank from public.roles where id = new.role_id) > v_actor_rank then
+        raise exception 'forbidden_rank';
+      end if;
     end if;
   end if;
+
+  -- Siempre al menos un propietario activo
+  if tg_op in ('UPDATE', 'DELETE') and old.role_id = v_owner_role and old.status = 'active'
+     and (tg_op = 'DELETE' or new.role_id <> v_owner_role or new.status <> 'active') then
+    if not exists (
+      select 1 from public.tenant_members m
+      where m.tenant_id = old.tenant_id and m.user_id <> old.user_id and m.role_id = v_owner_role and m.status = 'active'
+    ) and exists (select 1 from public.tenants where id = old.tenant_id) then
+      raise exception 'last_owner';
+    end if;
+  end if;
+
   return coalesce(new, old);
 end;
 $$;
 
-create trigger memberships_protect_admin before update or delete on public.memberships
-  for each row execute function public.protect_last_admin();
+create trigger tenant_members_guard
+  before insert or update or delete on public.tenant_members
+  for each row execute function public.guard_tenant_members();
 
 -- ---------------------------------------------------------------------------
--- RPC: aceptar invitación (el email debe coincidir con el usuario autenticado)
+-- Alta de un negocio: tenant + propietario + suscripción de prueba
+-- Los datos por defecto de cada módulo (categorías, métodos de pago,
+-- garantías…) se crean con triggers AFTER INSERT en las migraciones siguientes.
 -- ---------------------------------------------------------------------------
-create or replace function public.accept_invitation(p_token uuid)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
+create or replace function public.create_tenant(
+  p_name text, p_slug text, p_phone text default null, p_city text default null, p_province text default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare
-  v_user  uuid := auth.uid();
-  v_email text;
-  v_inv   public.invitations;
+  v_user uuid := auth.uid();
+  v_tenant uuid;
+  v_plan uuid;
+  v_trial_days integer := coalesce((public.platform_setting('trial_days'))::text::integer, 7);
+  v_max integer := coalesce((public.platform_setting('max_tenants_per_user'))::text::integer, 5);
 begin
-  if v_user is null then
-    raise exception 'not_authenticated' using errcode = '42501';
-  end if;
-  select email into v_email from auth.users where id = v_user;
-
-  select * into v_inv from public.invitations where token = p_token for update;
-  if not found or v_inv.accepted_at is not null or v_inv.expires_at < now() then
-    raise exception 'invitation_invalid' using errcode = 'P0001';
-  end if;
-  if lower(v_inv.email) <> lower(v_email) then
-    raise exception 'invitation_email_mismatch' using errcode = 'P0001';
+  if v_user is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
+  if (select count(*) from public.tenants where created_by = v_user) >= v_max then
+    raise exception 'tenant_limit';
   end if;
 
-  update public.invitations set accepted_at = now() where id = v_inv.id;
+  insert into public.tenants (name, slug, phone, city, province, created_by)
+  values (trim(p_name), lower(trim(p_slug)), nullif(trim(p_phone), ''), nullif(trim(p_city), ''), nullif(trim(p_province), ''), v_user)
+  returning id into v_tenant;
 
-  if not exists (select 1 from public.memberships where org_id = v_inv.org_id and user_id = v_user) then
-    insert into public.memberships (org_id, user_id, role) values (v_inv.org_id, v_user, v_inv.role);
+  insert into public.tenant_members (tenant_id, user_id, role_id)
+  values (v_tenant, v_user, (select id from public.roles where key = 'owner' and tenant_id is null));
+
+  select id into v_plan from public.subscription_plans
+  where code = coalesce(public.platform_setting('trial_plan_code') #>> '{}', 'pro');
+  if v_plan is null then
+    select id into v_plan from public.subscription_plans where is_active order by sort_order limit 1;
   end if;
-  return v_inv.org_id;
+
+  insert into public.subscriptions (tenant_id, plan_id, status, trial_ends_at, access_until)
+  values (v_tenant, v_plan, 'trialing', now() + make_interval(days => v_trial_days), now() + make_interval(days => v_trial_days));
+
+  return v_tenant;
 end;
 $$;
 
-create or replace function public.get_invitation(p_token uuid)
-returns table (org_name text, role public.org_role, email text, expires_at timestamptz, accepted boolean)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select o.name, i.role, i.email, i.expires_at, i.accepted_at is not null
-  from public.invitations i
-  join public.organizations o on o.id = i.org_id
-  where i.token = p_token
-    and lower(i.email) = lower((select u.email from auth.users u where u.id = auth.uid()));
-$$;
-
--- ===== supabase/migrations/20261211000002_animals.sql =====
--- =============================================================================
--- VETGUARD — Especies, establecimientos y registro de animales
--- =============================================================================
--- Las claves foráneas compuestas (org_id, id) impiden referenciar registros de
--- otra organización aunque se conozca su UUID.
--- =============================================================================
-
-create type public.animal_sex as enum ('male', 'female', 'unknown');
-create type public.health_status as enum (
-  'healthy',      -- Sano / sin novedades
-  'observation',  -- En observación
-  'sick',         -- Con signos clínicos
-  'treatment',    -- En tratamiento (indicado por veterinario)
-  'isolation',    -- Aislamiento indicado por profesional
-  'deceased',     -- Fallecido
-  'transferred'   -- Vendido / transferido / baja
-);
-
 -- ---------------------------------------------------------------------------
--- Especies (configurables por organización)
+-- Invitaciones (el token se entrega una sola vez; se guarda su hash)
 -- ---------------------------------------------------------------------------
-create table public.species (
+create table public.invitations (
   id          uuid primary key default gen_random_uuid(),
-  org_id      uuid not null references public.organizations (id) on delete cascade,
-  code        text not null check (code ~ '^[a-z0-9_]{2,30}$'),
-  name        text not null check (char_length(name) between 2 and 60),
-  icon        text not null default 'paw' check (char_length(icon) <= 30),
-  is_system   boolean not null default false,
-  active      boolean not null default true,
-  created_at  timestamptz not null default now(),
-  unique (org_id, id),
-  unique (org_id, code)
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  email       text not null check (char_length(email) between 3 and 120),
+  role_id     uuid not null references public.roles (id),
+  token_hash  text not null unique,
+  invited_by  uuid references auth.users (id) on delete set null,
+  expires_at  timestamptz not null default now() + interval '7 days',
+  accepted_at timestamptz,
+  accepted_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
 );
+create unique index invitations_pending_email on public.invitations (tenant_id, lower(email)) where accepted_at is null;
 
--- ---------------------------------------------------------------------------
--- Establecimientos / ubicaciones
--- ---------------------------------------------------------------------------
-create table public.establishments (
-  id               uuid primary key default gen_random_uuid(),
-  org_id           uuid not null references public.organizations (id) on delete cascade,
-  name             text not null check (char_length(name) between 2 and 120),
-  kind             text not null default 'campo' check (kind in ('campo', 'tambo', 'haras', 'feedlot', 'granja', 'refugio', 'clinica', 'domicilio', 'via_publica', 'otro')),
-  address          text check (char_length(address) <= 200),
-  locality         text check (char_length(locality) <= 120),
-  zone             text check (char_length(zone) <= 80), -- zona / sector sanitario
-  latitude         numeric(9, 6) check (latitude between -90 and 90),
-  longitude        numeric(9, 6) check (longitude between -180 and 180),
-  responsible_name text check (char_length(responsible_name) <= 120),
-  phone            text check (char_length(phone) <= 40),
-  registry_number  text check (char_length(registry_number) <= 60), -- RENSPA u otro registro
-  notes            text check (char_length(notes) <= 2000),
-  active           boolean not null default true,
-  created_by       uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now(),
-  unique (org_id, id),
-  check ((latitude is null) = (longitude is null))
-);
-create index establishments_org_idx on public.establishments (org_id, name);
-create trigger establishments_updated_at before update on public.establishments
-  for each row execute function public.set_updated_at();
-
--- ---------------------------------------------------------------------------
--- Animales
--- ---------------------------------------------------------------------------
-create table public.animals (
-  id                      uuid primary key default gen_random_uuid(),
-  org_id                  uuid not null references public.organizations (id) on delete cascade,
-  code                    text not null check (char_length(code) between 1 and 40), -- identificador interno
-  name                    text check (char_length(name) <= 120),
-  species_id              uuid not null,
-  breed                   text check (char_length(breed) <= 80),
-  sex                     public.animal_sex not null default 'unknown',
-  birth_date              date check (birth_date <= current_date + 1),
-  birth_date_estimated    boolean not null default false,
-  color                   text check (char_length(color) <= 80),
-  markings                text check (char_length(markings) <= 500), -- señas particulares
-  tag_number              text check (char_length(tag_number) <= 60), -- caravana / identificación visible
-  microchip               text check (microchip ~ '^[0-9A-Za-z]{6,23}$'),
-  establishment_id        uuid,
-  location_detail         text check (char_length(location_detail) <= 120), -- potrero, box, corral…
-  health_status           public.health_status not null default 'healthy',
-  responsible_id          uuid references auth.users (id) on delete set null,
-  owner_name              text check (char_length(owner_name) <= 120), -- propietario / tenedor (dato personal)
-  owner_contact           text check (char_length(owner_contact) <= 120),
-  notes                   text check (char_length(notes) <= 4000),
-  photo_path              text check (char_length(photo_path) <= 300),
-  qr_token                uuid not null unique default gen_random_uuid(),
-  archived_at             timestamptz,
-  archived_reason         text check (char_length(archived_reason) <= 300),
-  created_by              uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at              timestamptz not null default now(),
-  updated_at              timestamptz not null default now(),
-  unique (org_id, id),
-  unique (org_id, code),
-  foreign key (org_id, species_id) references public.species (org_id, id) on delete restrict,
-  foreign key (org_id, establishment_id) references public.establishments (org_id, id) on delete restrict
-);
-create index animals_org_idx on public.animals (org_id, created_at desc);
-create index animals_species_idx on public.animals (org_id, species_id);
-create index animals_est_idx on public.animals (org_id, establishment_id);
-create index animals_name_idx on public.animals (org_id, lower(name));
-create unique index animals_tag_unique on public.animals (org_id, lower(tag_number)) where tag_number is not null;
-create unique index animals_chip_unique on public.animals (org_id, upper(microchip)) where microchip is not null;
-
-create trigger animals_updated_at before update on public.animals
-  for each row execute function public.set_updated_at();
-
--- Código interno automático (VG-0001) si no se informa.
-create or replace function public.animals_defaults()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.code is null or btrim(new.code) = '' then
-    new.code := 'VG-' || lpad(public.next_counter(new.org_id, 'animal')::text, 4, '0');
-  end if;
-  new.code := upper(btrim(new.code));
-  new.tag_number := nullif(btrim(new.tag_number), '');
-  new.microchip := nullif(upper(btrim(new.microchip)), '');
-  return new;
-end;
-$$;
-
-create trigger animals_defaults before insert or update on public.animals
-  for each row execute function public.animals_defaults();
-
--- El token QR no se modifica salvo regeneración explícita (rotate_animal_qr).
-create or replace function public.protect_qr_token()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if new.qr_token is distinct from old.qr_token and coalesce(current_setting('vetguard.rotating_qr', true), '') <> 'on' then
-    new.qr_token := old.qr_token;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger animals_protect_qr before update on public.animals
-  for each row execute function public.protect_qr_token();
-
--- ===== supabase/migrations/20261211000003_health.sql =====
--- =============================================================================
--- VETGUARD — Actuaciones sanitarias, inspecciones, incidentes, observaciones,
--- adjuntos, tareas (calendario) y protocolos.
--- =============================================================================
--- Trazabilidad
---   * Las actuaciones, inspecciones, incidentes y observaciones NO se eliminan:
---     se ANULAN con motivo (voided_at / void_reason). Un registro anulado no
---     puede modificarse.
---   * Un animal con historial no puede eliminarse (FK restrict): se da de baja.
---   * client_uuid permite sincronizar registros creados sin conexión de forma
---     idempotente (el mismo registro nunca se duplica).
--- =============================================================================
-
--- ---------------------------------------------------------------------------
--- Actuaciones sanitarias (vacunaciones, desparasitaciones, tratamientos…)
--- ---------------------------------------------------------------------------
-create table public.health_events (
-  id               uuid primary key default gen_random_uuid(),
-  org_id           uuid not null references public.organizations (id) on delete cascade,
-  animal_id        uuid not null,
-  kind             text not null check (kind in ('vaccination', 'deworming', 'treatment', 'vet_control', 'exam', 'procedure', 'other')),
-  event_date       date not null check (event_date <= current_date + 1),
-  product          text check (char_length(product) <= 160),    -- producto / vacuna / estudio
-  dose             text check (char_length(dose) <= 120),       -- tal como fue indicada por el profesional
-  route            text check (char_length(route) <= 60),
-  batch            text check (char_length(batch) <= 60),       -- lote / serie
-  prescribed_by    text check (char_length(prescribed_by) <= 160), -- veterinario/a que indicó
-  administered_by  text check (char_length(administered_by) <= 160),
-  next_due_date    date,
-  notes            text check (char_length(notes) <= 4000),
-  incident_id      uuid,
-  client_uuid      uuid,
-  created_by       uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now(),
-  voided_at        timestamptz,
-  voided_by        uuid references auth.users (id) on delete set null,
-  void_reason      text check (char_length(void_reason) <= 300),
-  unique (org_id, id),
-  unique (org_id, client_uuid),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete restrict,
-  -- Un tratamiento siempre registra qué profesional lo indicó.
-  constraint treatment_requires_prescriber check (kind <> 'treatment' or prescribed_by is not null),
-  check (next_due_date is null or next_due_date >= event_date),
-  check ((voided_at is null) = (void_reason is null))
-);
-create index health_events_animal_idx on public.health_events (org_id, animal_id, event_date desc);
-create index health_events_kind_idx on public.health_events (org_id, kind, event_date desc);
-create trigger health_events_updated_at before update on public.health_events
-  for each row execute function public.set_updated_at();
-
--- ---------------------------------------------------------------------------
--- Incidentes / casos sanitarios
--- ---------------------------------------------------------------------------
-create table public.incidents (
-  id                  uuid primary key default gen_random_uuid(),
-  org_id              uuid not null references public.organizations (id) on delete cascade,
-  code                text not null,
-  title               text not null check (char_length(title) between 3 and 160),
-  description         text check (char_length(description) <= 6000),
-  animal_id           uuid,
-  establishment_id    uuid,
-  species_id          uuid,
-  affected_count      integer not null default 1 check (affected_count between 1 and 100000),
-  signs               text[] not null default '{}' check (cardinality(signs) <= 40),
-  severity            text not null default 'moderate' check (severity in ('low', 'moderate', 'high', 'critical')),
-  status              text not null default 'open' check (status in ('open', 'monitoring', 'resolved', 'closed', 'dismissed')),
-  suspected_outbreak  boolean not null default false,
-  zoonotic_suspicion  boolean not null default false,
-  vet_notified        boolean not null default false,
-  vet_name            text check (char_length(vet_name) <= 160),
-  occurred_at         timestamptz not null default now(),
-  resolved_at         timestamptz,
-  resolution          text check (char_length(resolution) <= 4000),
-  assigned_to         uuid references auth.users (id) on delete set null,
-  source              text not null default 'manual' check (source in ('manual', 'inspection', 'intelligence', 'field')),
-  inspection_id       uuid,
-  ai_analysis_id      uuid,
-  client_uuid         uuid,
-  created_by          uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at          timestamptz not null default now(),
-  updated_at          timestamptz not null default now(),
-  unique (org_id, id),
-  unique (org_id, code),
-  unique (org_id, client_uuid),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete restrict,
-  foreign key (org_id, establishment_id) references public.establishments (org_id, id) on delete restrict,
-  foreign key (org_id, species_id) references public.species (org_id, id) on delete restrict
-);
-create index incidents_org_idx on public.incidents (org_id, occurred_at desc);
-create index incidents_animal_idx on public.incidents (org_id, animal_id);
-create index incidents_status_idx on public.incidents (org_id, status);
-create trigger incidents_updated_at before update on public.incidents
-  for each row execute function public.set_updated_at();
-
-alter table public.health_events
-  add foreign key (org_id, incident_id) references public.incidents (org_id, id) on delete set null (incident_id);
-
-create or replace function public.incidents_defaults()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if tg_op = 'INSERT' then
-    new.code := 'CASO-' || lpad(public.next_counter(new.org_id, 'incident')::text, 4, '0');
-    if new.animal_id is not null then
-      select coalesce(new.establishment_id, a.establishment_id), coalesce(new.species_id, a.species_id)
-        into new.establishment_id, new.species_id
-        from public.animals a where a.id = new.animal_id and a.org_id = new.org_id;
-    end if;
-  else
-    new.code := old.code;
-  end if;
-  if new.status in ('resolved', 'closed') and new.resolved_at is null then
-    new.resolved_at := now();
-  elsif new.status in ('open', 'monitoring') then
-    new.resolved_at := null;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger incidents_defaults before insert or update on public.incidents
-  for each row execute function public.incidents_defaults();
-
--- Bitácora del caso (solo se agregan entradas)
-create table public.incident_updates (
-  id           uuid primary key default gen_random_uuid(),
-  org_id       uuid not null references public.organizations (id) on delete cascade,
-  incident_id  uuid not null,
-  body         text not null check (char_length(body) between 1 and 4000),
-  status_from  text,
-  status_to    text,
-  author_id    uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at   timestamptz not null default now(),
-  foreign key (org_id, incident_id) references public.incidents (org_id, id) on delete cascade
-);
-create index incident_updates_idx on public.incident_updates (incident_id, created_at);
-
--- ---------------------------------------------------------------------------
--- Inspecciones de campo
--- ---------------------------------------------------------------------------
-create table public.inspections (
-  id                  uuid primary key default gen_random_uuid(),
-  org_id              uuid not null references public.organizations (id) on delete cascade,
-  kind                text not null default 'individual' check (kind in ('individual', 'group', 'biosecurity')),
-  performed_at        timestamptz not null default now(),
-  inspector_id        uuid references auth.users (id) on delete set null default auth.uid(),
-  establishment_id    uuid,
-  animal_id           uuid,
-  group_label         text check (char_length(group_label) <= 120),
-  group_size          integer check (group_size between 1 and 100000),
-  species_id          uuid,
-  body_condition      numeric(2, 1) check (body_condition between 1 and 5),
-  temperature_c       numeric(4, 1) check (temperature_c between 30 and 45),
-  behavior            text check (behavior in ('normal', 'apathetic', 'restless', 'aggressive', 'isolated', 'other')),
-  feeding             text check (feeding in ('normal', 'reduced', 'absent', 'increased', 'unknown')),
-  general_state       text check (general_state in ('good', 'fair', 'poor', 'critical')),
-  lesions             text check (char_length(lesions) <= 2000),
-  clinical_signs      text[] not null default '{}' check (cardinality(clinical_signs) <= 40),
-  observations        text check (char_length(observations) <= 4000),
-  actions_taken       text check (char_length(actions_taken) <= 2000),
-  follow_up_required  boolean not null default false,
-  follow_up_date      date,
-  checklist           jsonb not null default '{}'::jsonb,
-  latitude            numeric(9, 6) check (latitude between -90 and 90),
-  longitude           numeric(9, 6) check (longitude between -180 and 180),
-  session_id          uuid, -- jornada de inspección
-  client_uuid         uuid,
-  created_at          timestamptz not null default now(),
-  updated_at          timestamptz not null default now(),
-  voided_at           timestamptz,
-  voided_by           uuid references auth.users (id) on delete set null,
-  void_reason         text check (char_length(void_reason) <= 300),
-  unique (org_id, id),
-  unique (org_id, client_uuid),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete restrict,
-  foreign key (org_id, establishment_id) references public.establishments (org_id, id) on delete restrict,
-  foreign key (org_id, species_id) references public.species (org_id, id) on delete restrict,
-  check (animal_id is not null or group_label is not null or kind = 'biosecurity'),
-  check ((voided_at is null) = (void_reason is null))
-);
-create index inspections_org_idx on public.inspections (org_id, performed_at desc);
-create index inspections_animal_idx on public.inspections (org_id, animal_id, performed_at desc);
-create index inspections_session_idx on public.inspections (org_id, session_id);
-create trigger inspections_updated_at before update on public.inspections
-  for each row execute function public.set_updated_at();
-
-alter table public.incidents
-  add foreign key (org_id, inspection_id) references public.inspections (org_id, id) on delete set null (inspection_id);
-
-create or replace function public.inspections_defaults()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.animal_id is not null then
-    select coalesce(new.establishment_id, a.establishment_id), coalesce(new.species_id, a.species_id)
-      into new.establishment_id, new.species_id
-      from public.animals a where a.id = new.animal_id and a.org_id = new.org_id;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger inspections_defaults before insert on public.inspections
-  for each row execute function public.inspections_defaults();
-
--- ---------------------------------------------------------------------------
--- Observaciones sobre un animal
--- ---------------------------------------------------------------------------
-create table public.animal_notes (
-  id           uuid primary key default gen_random_uuid(),
-  org_id       uuid not null references public.organizations (id) on delete cascade,
-  animal_id    uuid not null,
-  body         text not null check (char_length(body) between 1 and 4000),
-  is_concern   boolean not null default false, -- observación preocupante
-  author_id    uuid references auth.users (id) on delete set null default auth.uid(),
-  client_uuid  uuid,
-  created_at   timestamptz not null default now(),
-  voided_at    timestamptz,
-  voided_by    uuid references auth.users (id) on delete set null,
-  void_reason  text check (char_length(void_reason) <= 300),
-  unique (org_id, client_uuid),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete restrict,
-  check ((voided_at is null) = (void_reason is null))
-);
-create index animal_notes_idx on public.animal_notes (org_id, animal_id, created_at desc);
-
--- ---------------------------------------------------------------------------
--- Fotografías y documentos (archivos en Supabase Storage, bucket privado)
--- ---------------------------------------------------------------------------
-create table public.attachments (
-  id            uuid primary key default gen_random_uuid(),
-  org_id        uuid not null references public.organizations (id) on delete cascade,
-  animal_id     uuid,
-  entity_type   text not null check (entity_type in ('animal', 'inspection', 'incident', 'health_event')),
-  entity_id     uuid not null,
-  storage_path  text not null unique check (char_length(storage_path) <= 300),
-  file_name     text not null check (char_length(file_name) <= 200),
-  mime_type     text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
-  size_bytes    integer not null check (size_bytes between 1 and 10485760),
-  kind          text not null default 'photo' check (kind in ('photo', 'document')),
-  caption       text check (char_length(caption) <= 300),
-  client_uuid   uuid,
-  uploaded_by   uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at    timestamptz not null default now(),
-  unique (org_id, client_uuid),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete cascade,
-  check (storage_path like org_id::text || '/%')
-);
-create index attachments_entity_idx on public.attachments (org_id, entity_type, entity_id);
-create index attachments_animal_idx on public.attachments (org_id, animal_id, created_at desc);
-
--- ---------------------------------------------------------------------------
--- Protocolos sanitarios (sujetos a validación veterinaria)
--- ---------------------------------------------------------------------------
-create table public.protocols (
-  id                 uuid primary key default gen_random_uuid(),
-  org_id             uuid not null references public.organizations (id) on delete cascade,
-  name               text not null check (char_length(name) between 3 and 120),
-  species_id         uuid not null,
-  kind               text not null check (kind in ('vaccination', 'deworming', 'vet_control', 'inspection')),
-  description        text check (char_length(description) <= 4000),
-  product_hint       text check (char_length(product_hint) <= 160), -- producto indicado por el profesional
-  min_age_days       integer not null default 0 check (min_age_days >= 0),
-  max_age_days       integer check (max_age_days is null or max_age_days >= min_age_days),
-  interval_days      integer not null check (interval_days between 1 and 3650),
-  context            text check (char_length(context) <= 300),
-  status             text not null default 'draft' check (status in ('draft', 'validated', 'archived')),
-  validated_by_name  text check (char_length(validated_by_name) <= 160),
-  validated_license  text check (char_length(validated_license) <= 60),
-  validated_at       timestamptz,
-  validated_by_user  uuid references auth.users (id) on delete set null,
-  created_by         uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at         timestamptz not null default now(),
-  updated_at         timestamptz not null default now(),
-  unique (org_id, id),
-  foreign key (org_id, species_id) references public.species (org_id, id) on delete restrict,
-  constraint protocol_validation_complete check (
-    status <> 'validated' or (validated_by_name is not null and validated_license is not null and validated_at is not null)
-  )
-);
-create trigger protocols_updated_at before update on public.protocols
-  for each row execute function public.set_updated_at();
-
--- Solo un Administrador registra la validación veterinaria; cualquier cambio
--- de contenido de un protocolo validado lo devuelve a borrador.
-create or replace function public.protocols_guard()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.status = 'validated' and (tg_op = 'INSERT' or old.status <> 'validated') then
-    if auth.uid() is not null and not public.has_org_role(new.org_id, '{admin}') then
-      raise exception 'validation_requires_admin' using errcode = '42501';
-    end if;
-    new.validated_at := coalesce(new.validated_at, now());
-    new.validated_by_user := auth.uid();
-  elsif tg_op = 'UPDATE' and old.status = 'validated' and new.status = 'validated' and (
-      new.name, new.species_id, new.kind, new.product_hint, new.min_age_days, new.max_age_days, new.interval_days, new.context
-    ) is distinct from (
-      old.name, old.species_id, old.kind, old.product_hint, old.min_age_days, old.max_age_days, old.interval_days, old.context
-    ) then
-    new.status := 'draft';
-    new.validated_at := null;
-    new.validated_by_name := null;
-    new.validated_license := null;
-    new.validated_by_user := null;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger protocols_guard before insert or update on public.protocols
-  for each row execute function public.protocols_guard();
-
--- ---------------------------------------------------------------------------
--- Tareas / agenda sanitaria (calendario)
--- ---------------------------------------------------------------------------
-create table public.tasks (
-  id                uuid primary key default gen_random_uuid(),
-  org_id            uuid not null references public.organizations (id) on delete cascade,
-  kind              text not null check (kind in ('vaccination', 'deworming', 'inspection', 'vet_control', 'treatment_followup', 'follow_up', 'reminder', 'other')),
-  title             text not null check (char_length(title) between 3 and 160),
-  description       text check (char_length(description) <= 2000),
-  due_date          date not null,
-  animal_id         uuid,
-  establishment_id  uuid,
-  incident_id       uuid,
-  assigned_to       uuid references auth.users (id) on delete set null,
-  priority          text not null default 'normal' check (priority in ('low', 'normal', 'high', 'urgent')),
-  status            text not null default 'pending' check (status in ('pending', 'done', 'cancelled')),
-  completed_at      timestamptz,
-  completed_by      uuid references auth.users (id) on delete set null,
-  completion_notes  text check (char_length(completion_notes) <= 2000),
-  source            text not null default 'manual' check (source in ('manual', 'protocol', 'health_event', 'inspection', 'incident')),
-  protocol_id       uuid,
-  origin_id         uuid, -- registro que originó la tarea (actuación o inspección)
-  created_by        uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now(),
-  unique (org_id, id),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete cascade,
-  foreign key (org_id, establishment_id) references public.establishments (org_id, id) on delete set null (establishment_id),
-  foreign key (org_id, incident_id) references public.incidents (org_id, id) on delete set null (incident_id),
-  foreign key (org_id, protocol_id) references public.protocols (org_id, id) on delete set null (protocol_id)
-);
-create index tasks_due_idx on public.tasks (org_id, status, due_date);
-create index tasks_animal_idx on public.tasks (org_id, animal_id);
-create unique index tasks_protocol_pending_unique on public.tasks (org_id, protocol_id, animal_id) where status = 'pending' and protocol_id is not null;
-create trigger tasks_updated_at before update on public.tasks
-  for each row execute function public.set_updated_at();
-
-create or replace function public.tasks_completion()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if new.status = 'done' and (tg_op = 'INSERT' or old.status <> 'done') then
-    new.completed_at := coalesce(new.completed_at, now());
-    new.completed_by := coalesce(new.completed_by, auth.uid());
-  elsif new.status = 'pending' then
-    new.completed_at := null;
-    new.completed_by := null;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger tasks_completion before insert or update on public.tasks
-  for each row execute function public.tasks_completion();
-
--- Una actuación con próxima fecha genera automáticamente la tarea de seguimiento.
-create or replace function public.health_events_schedule_next()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+create or replace function public.create_invitation(p_tenant uuid, p_email text, p_role uuid)
+returns text language plpgsql security definer set search_path = '' as $$
 declare
-  v_kind text;
-  v_label text;
-  v_animal text;
+  v_token text := public.random_token();
+  v_limit integer;
 begin
-  if new.next_due_date is null or new.voided_at is not null then
-    return null;
+  perform public.assert_can(p_tenant, 'members:manage');
+  if not exists (select 1 from public.roles r where r.id = p_role and (r.tenant_id is null or r.tenant_id = p_tenant)) then
+    raise exception 'invalid_role';
   end if;
-  v_kind := case new.kind
-    when 'vaccination' then 'vaccination'
-    when 'deworming' then 'deworming'
-    when 'treatment' then 'treatment_followup'
-    when 'vet_control' then 'vet_control'
-    else 'follow_up' end;
-  v_label := case new.kind
-    when 'vaccination' then 'Vacunación'
-    when 'deworming' then 'Desparasitación'
-    when 'treatment' then 'Seguimiento de tratamiento'
-    when 'vet_control' then 'Control veterinario'
-    else 'Seguimiento' end;
-  select coalesce(a.name, a.code) into v_animal from public.animals a where a.id = new.animal_id;
-  insert into public.tasks (org_id, kind, title, description, due_date, animal_id, source, origin_id, priority, created_by)
-  values (new.org_id, v_kind,
-          left(v_label || coalesce(' — ' || new.product, '') || ' (' || coalesce(v_animal, 'animal') || ')', 160),
-          'Generada automáticamente a partir de la actuación del ' || to_char(new.event_date, 'DD/MM/YYYY') || '.',
-          new.next_due_date, new.animal_id, 'health_event', new.id,
-          case when new.kind = 'treatment' then 'high' else 'normal' end,
-          new.created_by);
-  return null;
-end;
-$$;
-
-create trigger health_events_schedule_next after insert on public.health_events
-  for each row execute function public.health_events_schedule_next();
-
--- Una inspección que requiere seguimiento genera la tarea correspondiente.
-create or replace function public.inspections_schedule_follow_up()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_target text;
-begin
-  if not new.follow_up_required then
-    return null;
+  if (select rank from public.roles where id = p_role) > coalesce(public.member_rank(p_tenant, auth.uid()), 0) then
+    raise exception 'forbidden_rank';
   end if;
-  if new.animal_id is not null then
-    select coalesce(a.name, a.code) into v_target from public.animals a where a.id = new.animal_id;
-  else
-    v_target := coalesce(new.group_label, 'inspección de bioseguridad');
+  -- Límite de usuarios del plan (miembros activos + invitaciones pendientes)
+  select (p.limits ->> 'max_users')::integer into v_limit
+  from public.subscriptions s join public.subscription_plans p on p.id = s.plan_id where s.tenant_id = p_tenant;
+  if v_limit is not null and (
+    (select count(*) from public.tenant_members where tenant_id = p_tenant and status = 'active')
+    + (select count(*) from public.invitations where tenant_id = p_tenant and accepted_at is null and expires_at > now())
+  ) >= v_limit then
+    raise exception 'plan_limit_users';
   end if;
-  insert into public.tasks (org_id, kind, title, description, due_date, animal_id, establishment_id, source, origin_id, priority, created_by)
-  values (new.org_id, 'follow_up',
-          left('Seguimiento de inspección — ' || coalesce(v_target, ''), 160),
-          left(coalesce(new.observations, 'Seguimiento indicado en la inspección.'), 2000),
-          coalesce(new.follow_up_date, (new.performed_at at time zone 'UTC')::date + 3),
-          new.animal_id, new.establishment_id, 'inspection', new.id,
-          case when new.general_state in ('poor', 'critical') then 'high' else 'normal' end,
-          new.inspector_id);
-  return null;
-end;
-$$;
-
-create trigger inspections_schedule_follow_up after insert on public.inspections
-  for each row execute function public.inspections_schedule_follow_up();
-
--- ---------------------------------------------------------------------------
--- Registros anulados: inmutables
--- ---------------------------------------------------------------------------
-create or replace function public.prevent_voided_change()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if old.voided_at is not null then
-    raise exception 'record_voided' using errcode = 'P0001',
-      hint = 'El registro fue anulado y ya no puede modificarse.';
-  end if;
-  if new.voided_at is not null and old.voided_at is null then
-    new.voided_by := auth.uid();
-  end if;
-  return new;
-end;
-$$;
-
-create trigger health_events_voided before update on public.health_events
-  for each row execute function public.prevent_voided_change();
-create trigger inspections_voided before update on public.inspections
-  for each row execute function public.prevent_voided_change();
-create trigger animal_notes_voided before update on public.animal_notes
-  for each row execute function public.prevent_voided_change();
-
--- Al anular una actuación o inspección se cancelan sus tareas pendientes.
-create or replace function public.cancel_tasks_of_voided()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.voided_at is not null and old.voided_at is null then
-    update public.tasks set status = 'cancelled', completion_notes = 'Cancelada: el registro de origen fue anulado.'
-      where org_id = new.org_id and origin_id = new.id and status = 'pending';
-  end if;
-  return null;
-end;
-$$;
-
-create trigger health_events_cancel_tasks after update on public.health_events
-  for each row execute function public.cancel_tasks_of_voided();
-create trigger inspections_cancel_tasks after update on public.inspections
-  for each row execute function public.cancel_tasks_of_voided();
-
--- ---------------------------------------------------------------------------
--- RPC: generar tareas a partir de un protocolo VALIDADO
--- ---------------------------------------------------------------------------
-create or replace function public.generate_protocol_tasks(p_protocol uuid, p_horizon_days integer default 60)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_p     public.protocols;
-  v_count integer;
-begin
-  select * into v_p from public.protocols where id = p_protocol;
-  if not found or not public.can_manage(v_p.org_id) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  if v_p.status <> 'validated' then
-    raise exception 'protocol_not_validated' using errcode = 'P0001',
-      hint = 'Solo los protocolos validados por un profesional veterinario generan tareas.';
-  end if;
-
-  with candidates as (
-    select a.id, coalesce(a.name, a.code) as label, a.establishment_id, a.birth_date,
-           (select max(h.event_date) from public.health_events h
-             where h.org_id = a.org_id and h.animal_id = a.id and h.voided_at is null
-               and h.kind = case v_p.kind when 'inspection' then 'exam' else v_p.kind end) as last_event,
-           (select max(i.performed_at)::date from public.inspections i
-             where v_p.kind = 'inspection' and i.org_id = a.org_id and i.animal_id = a.id and i.voided_at is null) as last_inspection
-    from public.animals a
-    where a.org_id = v_p.org_id
-      and a.species_id = v_p.species_id
-      and a.archived_at is null
-      and a.health_status not in ('deceased', 'transferred')
-      and (a.birth_date is null or current_date - a.birth_date >= v_p.min_age_days or v_p.min_age_days = 0)
-      and (v_p.max_age_days is null or a.birth_date is null or current_date - a.birth_date <= v_p.max_age_days)
-  ), due as (
-    select c.*,
-      greatest(
-        current_date,
-        coalesce(
-          greatest(c.last_event, c.last_inspection) + v_p.interval_days,
-          c.birth_date + v_p.min_age_days,
-          current_date
-        )
-      ) as due_date
-    from candidates c
-  )
-  insert into public.tasks (org_id, kind, title, description, due_date, animal_id, establishment_id, source, protocol_id)
-  select v_p.org_id, v_p.kind,
-         left(v_p.name || ' (' || d.label || ')', 160),
-         left('Protocolo validado por ' || v_p.validated_by_name || ' (mat. ' || v_p.validated_license || ').'
-              || coalesce(' Producto indicado: ' || v_p.product_hint || '.', ''), 2000),
-         d.due_date, d.id, d.establishment_id, 'protocol', v_p.id
-  from due d
-  where d.due_date <= current_date + p_horizon_days
-  on conflict do nothing;
-
-  get diagnostics v_count = row_count;
-  return v_count;
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- RPC: regenerar el código QR de un animal (invalida etiquetas anteriores)
--- ---------------------------------------------------------------------------
-create or replace function public.rotate_animal_qr(p_animal uuid)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_org uuid;
-  v_token uuid := gen_random_uuid();
-begin
-  select org_id into v_org from public.animals where id = p_animal;
-  if v_org is null or not public.can_manage(v_org) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  perform set_config('vetguard.rotating_qr', 'on', true);
-  update public.animals set qr_token = v_token where id = p_animal;
-  perform set_config('vetguard.rotating_qr', 'off', true);
+  -- Reemplaza una invitación pendiente previa al mismo correo
+  delete from public.invitations where tenant_id = p_tenant and lower(email) = lower(trim(p_email)) and accepted_at is null;
+  insert into public.invitations (tenant_id, email, role_id, token_hash, invited_by)
+  values (p_tenant, lower(trim(p_email)), p_role, public.hash_token(v_token), auth.uid());
   return v_token;
 end;
 $$;
 
--- Resolver un QR: solo devuelve el animal si el usuario pertenece a su organización.
-create or replace function public.resolve_qr(p_token uuid)
-returns table (animal_id uuid, org_id uuid)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select a.id, a.org_id from public.animals a
-  where a.qr_token = p_token and public.is_org_member(a.org_id);
+create or replace function public.get_invitation(p_token text)
+returns table (tenant_name text, role_name text, email text, expires_at timestamptz, accepted boolean)
+language sql stable security definer set search_path = '' as $$
+  select t.name, r.name, i.email, i.expires_at, i.accepted_at is not null
+  from public.invitations i
+  join public.tenants t on t.id = i.tenant_id
+  join public.roles r on r.id = i.role_id
+  where i.token_hash = public.hash_token(p_token)
+    and lower(i.email) = lower((select email from auth.users where id = auth.uid()));
 $$;
 
--- ===== supabase/migrations/20261211000004_alerts_ai_audit.sql =====
--- =============================================================================
--- VETGUARD — Motor de alertas, inteligencia (IA) y auditoría
--- =============================================================================
-
--- ---------------------------------------------------------------------------
--- Reglas de alerta (configurables por organización)
--- ---------------------------------------------------------------------------
--- category = 'operational': vencimientos y estados registrados por personas.
--- category = 'clinical'   : criterios sanitarios. Vienen DESACTIVADAS y solo
---                           pueden activarse registrando la revisión de un
---                           profesional veterinario (nombre + matrícula).
-create table public.alert_rules (
-  id                 uuid primary key default gen_random_uuid(),
-  org_id             uuid not null references public.organizations (id) on delete cascade,
-  key                text not null check (key ~ '^[a-z_]{3,40}$'),
-  name               text not null check (char_length(name) <= 120),
-  description        text not null default '' check (char_length(description) <= 600),
-  category           text not null check (category in ('operational', 'clinical')),
-  severity           text not null check (severity in ('critical', 'high', 'moderate', 'info')),
-  enabled            boolean not null default true,
-  params             jsonb not null default '{}'::jsonb,
-  reviewed_by_name   text check (char_length(reviewed_by_name) <= 160),
-  reviewed_license   text check (char_length(reviewed_license) <= 60),
-  reviewed_at        timestamptz,
-  updated_at         timestamptz not null default now(),
-  unique (org_id, key),
-  constraint clinical_rule_requires_review check (
-    category <> 'clinical' or not enabled
-    or (reviewed_by_name is not null and reviewed_license is not null and reviewed_at is not null)
-  )
-);
-create trigger alert_rules_updated_at before update on public.alert_rules
-  for each row execute function public.set_updated_at();
-
--- Si cambian los parámetros de una regla clínica, la revisión anterior caduca.
-create or replace function public.alert_rules_guard()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if new.key <> old.key or new.category <> old.category then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  if new.category = 'clinical' and new.params is distinct from old.params
-     and new.reviewed_at is not distinct from old.reviewed_at then
-    new.enabled := false;
-    new.reviewed_by_name := null;
-    new.reviewed_license := null;
-    new.reviewed_at := null;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger alert_rules_guard before update on public.alert_rules
-  for each row execute function public.alert_rules_guard();
-
-create or replace function public.seed_alert_rules(p_org uuid)
-returns void
-language sql
-security definer
-set search_path = ''
-as $$
-  insert into public.alert_rules (org_id, key, name, description, category, severity, enabled, params) values
-    (p_org, 'vaccination_due', 'Vacunaciones próximas', 'Vacunaciones programadas que vencen dentro del plazo indicado.', 'operational', 'moderate', true, '{"days": 7}'),
-    (p_org, 'deworming_due', 'Desparasitaciones programadas', 'Desparasitaciones programadas que vencen dentro del plazo indicado.', 'operational', 'moderate', true, '{"days": 7}'),
-    (p_org, 'control_due', 'Controles e inspecciones pendientes', 'Controles veterinarios e inspecciones programadas próximas.', 'operational', 'info', true, '{"days": 7}'),
-    (p_org, 'followup_due', 'Seguimientos de tratamiento', 'Seguimientos de tratamientos o inspecciones que vencen pronto.', 'operational', 'high', true, '{"days": 2}'),
-    (p_org, 'task_overdue', 'Tareas vencidas', 'Tareas pendientes cuya fecha ya pasó. Pasan a críticas tras el número de días indicado.', 'operational', 'high', true, '{"critical_after_days": 14}'),
-    (p_org, 'incident_critical', 'Casos registrados como críticos', 'Casos abiertos que una persona clasificó con severidad crítica.', 'operational', 'critical', true, '{}'),
-    (p_org, 'suspected_outbreak', 'Sospecha de brote registrada', 'Casos abiertos marcados como sospecha de brote.', 'operational', 'critical', true, '{}'),
-    (p_org, 'incident_unresolved', 'Casos sin resolver', 'Casos abiertos o en seguimiento por más días de los indicados.', 'operational', 'high', true, '{"days": 7}'),
-    (p_org, 'repeated_incidents', 'Incidentes repetidos en un animal', 'Animales con varios incidentes en el período. Criterio clínico: requiere revisión veterinaria para activarse.', 'clinical', 'high', false, '{"count": 3, "days": 90}'),
-    (p_org, 'concern_observations', 'Observaciones preocupantes reiteradas', 'Animales con varias observaciones marcadas como preocupantes. Requiere revisión veterinaria.', 'clinical', 'high', false, '{"count": 2, "days": 14}'),
-    (p_org, 'low_body_condition', 'Condición corporal baja', 'Última inspección con condición corporal igual o menor al umbral. Requiere revisión veterinaria.', 'clinical', 'high', false, '{"max": 2, "days": 30}'),
-    (p_org, 'incident_cluster', 'Concentración de casos en un establecimiento', 'Varios casos en un mismo establecimiento en pocos días. Requiere revisión veterinaria.', 'clinical', 'critical', false, '{"count": 3, "days": 14}')
-  on conflict (org_id, key) do nothing;
-$$;
-
--- ---------------------------------------------------------------------------
--- Alertas
--- ---------------------------------------------------------------------------
-create table public.alerts (
-  id                uuid primary key default gen_random_uuid(),
-  org_id            uuid not null references public.organizations (id) on delete cascade,
-  rule_key          text not null, -- 'manual' para alertas cargadas por personas
-  dedupe_key        text not null,
-  severity          text not null check (severity in ('critical', 'high', 'moderate', 'info')),
-  title             text not null check (char_length(title) <= 200),
-  detail            text check (char_length(detail) <= 2000),
-  animal_id         uuid,
-  establishment_id  uuid,
-  incident_id       uuid,
-  task_id           uuid,
-  status            text not null default 'open' check (status in ('open', 'acknowledged', 'resolved', 'dismissed')),
-  assigned_to       uuid references auth.users (id) on delete set null,
-  due_date          date,
-  notes             text check (char_length(notes) <= 2000),
-  auto_resolved     boolean not null default false,
-  first_seen_at     timestamptz not null default now(),
-  last_seen_at      timestamptz not null default now(),
-  resolved_at       timestamptz,
-  resolved_by       uuid references auth.users (id) on delete set null,
-  created_by        uuid references auth.users (id) on delete set null,
-  created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now(),
-  unique (org_id, dedupe_key),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete cascade,
-  foreign key (org_id, establishment_id) references public.establishments (org_id, id) on delete cascade,
-  foreign key (org_id, incident_id) references public.incidents (org_id, id) on delete cascade,
-  foreign key (org_id, task_id) references public.tasks (org_id, id) on delete cascade
-);
-create index alerts_status_idx on public.alerts (org_id, status, severity);
-create trigger alerts_updated_at before update on public.alerts
-  for each row execute function public.set_updated_at();
-
-create or replace function public.alerts_status_change()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if new.status in ('resolved', 'dismissed') and old.status not in ('resolved', 'dismissed') then
-    new.resolved_at := now();
-    if auth.uid() is not null and coalesce(current_setting('vetguard.alert_engine', true), '') <> 'on' then
-      new.resolved_by := auth.uid();
-      new.auto_resolved := false;
-    end if;
-  elsif new.status in ('open', 'acknowledged') then
-    new.resolved_at := null;
-    new.resolved_by := null;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger alerts_status_change before update on public.alerts
-  for each row execute function public.alerts_status_change();
-
--- ---------------------------------------------------------------------------
--- Motor de alertas: recalcula las condiciones de las reglas activas.
---   * crea alertas nuevas, mantiene las existentes y
---   * resuelve automáticamente las que dejaron de cumplirse.
---   * Una alerta descartada por una persona no se reabre por la misma causa.
--- ---------------------------------------------------------------------------
-create or replace function public.refresh_alerts(p_org uuid, p_force boolean default false)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
+create or replace function public.accept_invitation(p_token text)
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare
-  v_open integer;
-  v_last timestamptz;
+  v_inv public.invitations%rowtype;
+  v_email text := (select email from auth.users where id = auth.uid());
 begin
-  if not public.is_org_member(p_org) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
+  if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
+  select * into v_inv from public.invitations
+  where token_hash = public.hash_token(p_token) and accepted_at is null and expires_at > now()
+  for update;
+  if not found then raise exception 'invitation_invalid'; end if;
+  if lower(v_inv.email) <> lower(coalesce(v_email, '')) then raise exception 'invitation_email_mismatch'; end if;
 
-  select alerts_refreshed_at into v_last from public.organizations where id = p_org for update;
-  if not p_force and v_last is not null and v_last > now() - interval '60 seconds' then
-    select count(*) into v_open from public.alerts where org_id = p_org and status in ('open', 'acknowledged');
-    return v_open;
-  end if;
-  update public.organizations set alerts_refreshed_at = now() where id = p_org;
+  insert into public.tenant_members (tenant_id, user_id, role_id)
+  values (v_inv.tenant_id, auth.uid(), v_inv.role_id)
+  on conflict (tenant_id, user_id) do update set role_id = excluded.role_id, status = 'active';
 
-  create temporary table if not exists _vg_alerts (
-    rule_key text, dedupe_key text, severity text, title text, detail text,
-    animal_id uuid, establishment_id uuid, incident_id uuid, task_id uuid, due_date date
-  ) on commit drop;
-  truncate _vg_alerts;
-
-  -- Tareas próximas por tipo
-  insert into _vg_alerts
-  select r.key, r.key || ':' || t.id, r.severity,
-         t.title,
-         'Vence el ' || to_char(t.due_date, 'DD/MM/YYYY') || case when t.due_date = current_date then ' (hoy).' else ' (en ' || (t.due_date - current_date) || ' días).' end,
-         t.animal_id, t.establishment_id, t.incident_id, t.id, t.due_date
-  from public.alert_rules r
-  join public.tasks t on t.org_id = r.org_id and t.status = 'pending'
-   and t.due_date between current_date and current_date + coalesce((r.params ->> 'days')::int, 7)
-   and t.kind = any (case r.key
-        when 'vaccination_due' then array['vaccination']
-        when 'deworming_due' then array['deworming']
-        when 'control_due' then array['vet_control', 'inspection']
-        when 'followup_due' then array['treatment_followup', 'follow_up'] end)
-  where r.org_id = p_org and r.enabled and r.key in ('vaccination_due', 'deworming_due', 'control_due', 'followup_due');
-
-  -- Tareas vencidas
-  insert into _vg_alerts
-  select r.key, r.key || ':' || t.id,
-         case when current_date - t.due_date >= coalesce((r.params ->> 'critical_after_days')::int, 14) then 'critical' else r.severity end,
-         'Vencida: ' || t.title,
-         'Debía realizarse el ' || to_char(t.due_date, 'DD/MM/YYYY') || ' (' || (current_date - t.due_date) || ' días de atraso).',
-         t.animal_id, t.establishment_id, t.incident_id, t.id, t.due_date
-  from public.alert_rules r
-  join public.tasks t on t.org_id = r.org_id and t.status = 'pending' and t.due_date < current_date
-  where r.org_id = p_org and r.enabled and r.key = 'task_overdue';
-
-  -- Casos críticos / sospecha de brote / sin resolver
-  insert into _vg_alerts
-  select r.key, r.key || ':' || i.id, r.severity,
-         case r.key
-           when 'incident_critical' then 'Caso crítico abierto: ' || i.code || ' — ' || i.title
-           when 'suspected_outbreak' then 'Sospecha de brote: ' || i.code || ' — ' || i.title
-           else 'Caso sin resolver: ' || i.code || ' — ' || i.title end,
-         case r.key
-           when 'incident_unresolved' then 'Abierto hace ' || (current_date - i.occurred_at::date) || ' días.'
-           else 'Requiere atención y seguimiento profesional.' end,
-         i.animal_id, i.establishment_id, i.id, null, null
-  from public.alert_rules r
-  join public.incidents i on i.org_id = r.org_id and i.status in ('open', 'monitoring')
-  where r.org_id = p_org and r.enabled
-    and (
-      (r.key = 'incident_critical' and i.severity = 'critical')
-      or (r.key = 'suspected_outbreak' and i.suspected_outbreak)
-      or (r.key = 'incident_unresolved' and i.severity <> 'critical' and not i.suspected_outbreak
-          and i.occurred_at < now() - make_interval(days => coalesce((r.params ->> 'days')::int, 7)))
-    );
-
-  -- [Clínica] Incidentes repetidos en un animal
-  insert into _vg_alerts
-  select r.key, r.key || ':' || x.animal_id || ':' || x.last_id, r.severity,
-         'Incidentes repetidos: ' || x.label,
-         x.n || ' incidentes en los últimos ' || (r.params ->> 'days') || ' días. Criterio revisado por ' || r.reviewed_by_name || '.',
-         x.animal_id, x.establishment_id, null, null, null
-  from public.alert_rules r
-  join lateral (
-    select i.animal_id, count(*) as n, (array_agg(i.id order by i.occurred_at desc))[1] as last_id,
-           coalesce(a.name, a.code) as label, a.establishment_id
-    from public.incidents i join public.animals a on a.id = i.animal_id
-    where i.org_id = r.org_id and i.status <> 'dismissed'
-      and i.occurred_at > now() - make_interval(days => (r.params ->> 'days')::int)
-    group by i.animal_id, a.name, a.code, a.establishment_id
-    having count(*) >= (r.params ->> 'count')::int
-  ) x on true
-  where r.org_id = p_org and r.enabled and r.key = 'repeated_incidents';
-
-  -- [Clínica] Observaciones preocupantes reiteradas
-  insert into _vg_alerts
-  select r.key, r.key || ':' || x.animal_id || ':' || x.last_id, r.severity,
-         'Observaciones preocupantes: ' || x.label,
-         x.n || ' observaciones preocupantes en ' || (r.params ->> 'days') || ' días. Criterio revisado por ' || r.reviewed_by_name || '.',
-         x.animal_id, x.establishment_id, null, null, null
-  from public.alert_rules r
-  join lateral (
-    select n.animal_id, count(*) as n, (array_agg(n.id order by n.created_at desc))[1] as last_id,
-           coalesce(a.name, a.code) as label, a.establishment_id
-    from public.animal_notes n join public.animals a on a.id = n.animal_id
-    where n.org_id = r.org_id and n.is_concern and n.voided_at is null
-      and n.created_at > now() - make_interval(days => (r.params ->> 'days')::int)
-    group by n.animal_id, a.name, a.code, a.establishment_id
-    having count(*) >= (r.params ->> 'count')::int
-  ) x on true
-  where r.org_id = p_org and r.enabled and r.key = 'concern_observations';
-
-  -- [Clínica] Condición corporal baja (última inspección)
-  insert into _vg_alerts
-  select r.key, r.key || ':' || x.id, r.severity,
-         'Condición corporal baja: ' || x.label,
-         'Condición corporal ' || x.body_condition || ' (escala 1–5) el ' || to_char(x.performed_at, 'DD/MM/YYYY') || '. Criterio revisado por ' || r.reviewed_by_name || '.',
-         x.animal_id, x.establishment_id, null, null, null
-  from public.alert_rules r
-  join lateral (
-    select distinct on (i.animal_id) i.id, i.animal_id, i.body_condition, i.performed_at, i.establishment_id,
-           coalesce(a.name, a.code) as label
-    from public.inspections i join public.animals a on a.id = i.animal_id
-    where i.org_id = r.org_id and i.voided_at is null and i.body_condition is not null
-      and a.archived_at is null
-      and i.performed_at > now() - make_interval(days => (r.params ->> 'days')::int)
-    order by i.animal_id, i.performed_at desc
-  ) x on x.body_condition <= (r.params ->> 'max')::numeric
-  where r.org_id = p_org and r.enabled and r.key = 'low_body_condition';
-
-  -- [Clínica] Concentración de casos en un establecimiento
-  insert into _vg_alerts
-  select r.key, r.key || ':' || x.establishment_id || ':' || x.last_id, r.severity,
-         'Concentración de casos: ' || x.name,
-         x.n || ' casos en ' || (r.params ->> 'days') || ' días. Evaluar con el profesional veterinario. Criterio revisado por ' || r.reviewed_by_name || '.',
-         null, x.establishment_id, null, null, null
-  from public.alert_rules r
-  join lateral (
-    select i.establishment_id, e.name, count(*) as n, (array_agg(i.id order by i.occurred_at desc))[1] as last_id
-    from public.incidents i join public.establishments e on e.id = i.establishment_id
-    where i.org_id = r.org_id and i.status <> 'dismissed'
-      and i.occurred_at > now() - make_interval(days => (r.params ->> 'days')::int)
-    group by i.establishment_id, e.name
-    having count(*) >= (r.params ->> 'count')::int
-  ) x on true
-  where r.org_id = p_org and r.enabled and r.key = 'incident_cluster';
-
-  perform set_config('vetguard.alert_engine', 'on', true);
-
-  -- Altas y actualizaciones
-  insert into public.alerts as al (org_id, rule_key, dedupe_key, severity, title, detail, animal_id, establishment_id, incident_id, task_id, due_date)
-  select p_org, c.rule_key, c.dedupe_key, c.severity, left(c.title, 200), left(c.detail, 2000),
-         c.animal_id, c.establishment_id, c.incident_id, c.task_id, c.due_date
-  from _vg_alerts c
-  on conflict (org_id, dedupe_key) do update set
-    severity = excluded.severity,
-    title = excluded.title,
-    detail = excluded.detail,
-    last_seen_at = now(),
-    status = case when al.status = 'resolved' and al.auto_resolved then 'open' else al.status end,
-    auto_resolved = case when al.status = 'resolved' and al.auto_resolved then false else al.auto_resolved end;
-
-  -- Resolución automática de lo que dejó de cumplirse
-  update public.alerts a set status = 'resolved', auto_resolved = true, resolved_at = now()
-  where a.org_id = p_org
-    and a.rule_key <> 'manual'
-    and a.status in ('open', 'acknowledged')
-    and not exists (select 1 from _vg_alerts c where c.dedupe_key = a.dedupe_key);
-
-  perform set_config('vetguard.alert_engine', 'off', true);
-  select count(*) into v_open from public.alerts where org_id = p_org and status in ('open', 'acknowledged');
-  return v_open;
+  update public.invitations set accepted_at = now(), accepted_by = auth.uid() where id = v_inv.id;
+  return v_inv.tenant_id;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- VETGUARD Intelligence: análisis guardados y cuota diaria
--- ---------------------------------------------------------------------------
-create table public.ai_analyses (
-  id            uuid primary key default gen_random_uuid(),
-  org_id        uuid not null references public.organizations (id) on delete cascade,
-  animal_id     uuid,
-  input_text    text not null check (char_length(input_text) between 3 and 6000),
-  image_count   integer not null default 0 check (image_count between 0 and 4),
-  result        jsonb not null,
-  urgency       text not null check (urgency in ('emergency', 'urgent', 'priority', 'routine')),
-  red_flags     text[] not null default '{}',
-  model         text not null,
-  incident_id   uuid,
-  created_by    uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at    timestamptz not null default now(),
-  unique (org_id, id),
-  foreign key (org_id, animal_id) references public.animals (org_id, id) on delete set null (animal_id),
-  foreign key (org_id, incident_id) references public.incidents (org_id, id) on delete set null (incident_id)
-);
-create index ai_analyses_idx on public.ai_analyses (org_id, created_at desc);
-
-alter table public.incidents
-  add foreign key (org_id, ai_analysis_id) references public.ai_analyses (org_id, id) on delete set null (ai_analysis_id);
-
-create table public.ai_usage (
-  org_id  uuid not null references public.organizations (id) on delete cascade,
-  day     date not null,
-  count   integer not null default 0,
-  primary key (org_id, day)
-);
-
-create or replace function public.consume_ai_quota(p_org uuid, p_limit integer)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_count integer;
-begin
-  if not public.can_write(p_org) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  insert into public.ai_usage (org_id, day, count) values (p_org, current_date, 1)
-  on conflict (org_id, day) do update set count = public.ai_usage.count + 1
-  returning count into v_count;
-  if p_limit is not null and v_count > p_limit then
-    raise exception 'ai_daily_limit' using errcode = 'P0001',
-      hint = 'Se alcanzó el límite diario de análisis de la organización.';
-  end if;
-  return case when p_limit is null then null else p_limit - v_count end;
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- Auditoría (trazabilidad de modificaciones)
+-- Auditoría (inmutable; la escriben triggers y funciones del servidor)
 -- ---------------------------------------------------------------------------
 create table public.audit_logs (
-  id           bigint generated always as identity primary key,
-  org_id       uuid not null references public.organizations (id) on delete cascade,
-  actor_id     uuid references auth.users (id) on delete set null,
-  action       text not null check (char_length(action) <= 60),
-  entity_type  text not null check (char_length(entity_type) <= 60),
-  entity_id    text,
-  summary      text check (char_length(summary) <= 300),
-  changes      jsonb, -- {campo: [antes, después]}
-  snapshot     jsonb, -- copia completa del registro eliminado
-  metadata     jsonb not null default '{}'::jsonb,
-  created_at   timestamptz not null default now()
+  id          bigint generated always as identity primary key,
+  tenant_id   uuid references public.tenants (id) on delete cascade,
+  actor_id    uuid references auth.users (id) on delete set null,
+  action      text not null check (char_length(action) <= 60),
+  entity      text not null check (char_length(entity) <= 60),
+  entity_id   text check (char_length(entity_id) <= 80),
+  old_data    jsonb,
+  new_data    jsonb,
+  metadata    jsonb,
+  created_at  timestamptz not null default now()
 );
-create index audit_logs_idx on public.audit_logs (org_id, created_at desc);
-create index audit_logs_entity_idx on public.audit_logs (org_id, entity_type, entity_id);
+create index audit_logs_tenant_idx on public.audit_logs (tenant_id, created_at desc);
+create index audit_logs_entity_idx on public.audit_logs (tenant_id, entity, entity_id);
 
-create or replace function public.audit_trigger()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+/** Trigger genérico: guarda alta, cambios (solo columnas modificadas) y bajas. */
+create or replace function public.audit_row()
+returns trigger language plpgsql security definer set search_path = '' as $$
 declare
-  v_new     jsonb := case when tg_op = 'DELETE' then null else to_jsonb(new) end;
-  v_old     jsonb := case when tg_op = 'INSERT' then null else to_jsonb(old) end;
-  v_row     jsonb := coalesce(v_new, v_old);
-  v_org     uuid := (v_row ->> 'org_id')::uuid;
-  v_id      text := coalesce(v_row ->> 'id', v_row ->> 'user_id');
-  v_changes jsonb;
-  v_summary text;
+  v_old jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  v_new jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  v_tenant uuid;
+  v_id text;
+  v_changed_old jsonb := '{}'::jsonb;
+  v_changed_new jsonb := '{}'::jsonb;
+  k text;
 begin
-  if tg_table_name = 'organizations' then
-    v_org := (v_row ->> 'id')::uuid;
-  end if;
-  if not exists (select 1 from public.organizations where id = v_org) then
-    return null; -- la organización se está eliminando
-  end if;
+  v_tenant := coalesce((v_new ->> 'tenant_id'), (v_old ->> 'tenant_id'),
+                       case when tg_table_name = 'tenants' then coalesce(v_new ->> 'id', v_old ->> 'id') end)::uuid;
+  v_id := coalesce(v_new ->> 'id', v_old ->> 'id', v_new ->> 'user_id', v_old ->> 'user_id');
 
   if tg_op = 'UPDATE' then
-    select jsonb_object_agg(k, jsonb_build_array(v_old -> k, v_new -> k))
-      into v_changes
-      from jsonb_object_keys(v_new) k
-      where k not in ('updated_at', 'last_seen_at', 'alerts_refreshed_at')
-        and (v_old -> k) is distinct from (v_new -> k);
-    if v_changes is null then
-      return null; -- sin cambios relevantes
-    end if;
+    for k in select jsonb_object_keys(v_new) loop
+      if k not in ('updated_at') and (v_new -> k) is distinct from (v_old -> k) then
+        v_changed_old := v_changed_old || jsonb_build_object(k, v_old -> k);
+        v_changed_new := v_changed_new || jsonb_build_object(k, v_new -> k);
+      end if;
+    end loop;
+    if v_changed_new = '{}'::jsonb then return new; end if;
+    v_old := v_changed_old;
+    v_new := v_changed_new;
   end if;
 
-  v_summary := left(coalesce(
-    v_row ->> 'code' || coalesce(' · ' || (v_row ->> 'name'), ''),
-    v_row ->> 'title',
-    v_row ->> 'name',
-    v_row ->> 'kind',
-    v_row ->> 'email',
-    v_row ->> 'role'
-  ), 300);
+  -- Si se está borrando el tenant completo, no se audita cada fila en cascada.
+  if tg_op = 'DELETE' and tg_table_name <> 'tenants' and not exists (select 1 from public.tenants where id = v_tenant) then
+    return old;
+  end if;
 
-  insert into public.audit_logs (org_id, actor_id, action, entity_type, entity_id, summary, changes, snapshot)
-  values (v_org, auth.uid(), lower(tg_op), tg_table_name, v_id, v_summary, v_changes,
-          case when tg_op = 'DELETE' then v_old else null end);
-  return null;
+  insert into public.audit_logs (tenant_id, actor_id, action, entity, entity_id, old_data, new_data)
+  values (case when tg_op = 'DELETE' and tg_table_name = 'tenants' then null else v_tenant end,
+          auth.uid(), lower(tg_op), tg_table_name, v_id, v_old, v_new);
+  return coalesce(new, old);
 end;
 $$;
 
-do $$
-declare t text;
+/** Evento de aplicación (exportaciones, accesos de soporte, envíos…). */
+create or replace function public.log_event(p_tenant uuid, p_action text, p_entity text, p_entity_id text default null, p_metadata jsonb default null)
+returns void language plpgsql security definer set search_path = '' as $$
 begin
-  foreach t in array array['organizations','memberships','invitations','species','establishments','animals',
-                           'health_events','inspections','incidents','animal_notes','attachments','tasks',
-                           'protocols','alert_rules']
-  loop
-    execute format('create trigger %I after insert or update or delete on public.%I for each row execute function public.audit_trigger()',
-                   'audit_' || t, t);
-  end loop;
-end;
-$$;
-
--- Cambios de estado de alertas (no el recálculo automático)
-create trigger audit_alerts after update on public.alerts
-  for each row when (old.status is distinct from new.status or old.assigned_to is distinct from new.assigned_to)
-  execute function public.audit_trigger();
-
--- Eventos de aplicación (informe generado, análisis IA, exportación, QR…)
-create or replace function public.log_event(p_org uuid, p_action text, p_entity_type text, p_entity_id text default null, p_metadata jsonb default '{}'::jsonb)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if not public.is_org_member(p_org) then
+  if not exists (select 1 from public.my_member_tenants() t where t = p_tenant) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
-  insert into public.audit_logs (org_id, actor_id, action, entity_type, entity_id, metadata)
-  values (p_org, auth.uid(), left(p_action, 60), left(p_entity_type, 60), p_entity_id, coalesce(p_metadata, '{}'::jsonb));
+  insert into public.audit_logs (tenant_id, actor_id, action, entity, entity_id, metadata)
+  values (p_tenant, auth.uid(), left(p_action, 60), left(p_entity, 60), left(p_entity_id, 80), p_metadata);
 end;
 $$;
 
--- ===== supabase/migrations/20261211000005_rls.sql =====
--- =============================================================================
--- VETGUARD — Row Level Security, permisos y org_id inmutable
--- =============================================================================
--- Matriz de permisos (reflejada en src/lib/auth/permissions.ts)
---   viewer (Consulta) : lectura.
---   inspector         : + registra animales, inspecciones, actuaciones,
---                         observaciones, incidentes, fotos, tareas y alertas.
---   supervisor        : + establecimientos, especies, protocolos (borrador),
---                         correcciones y anulaciones, auditoría.
---   admin             : + equipo, organización, validación veterinaria de
---                         protocolos y reglas clínicas, eliminaciones.
--- Lo que NO se puede hacer en ningún rol: borrar actuaciones, inspecciones,
--- incidentes u observaciones (solo anular con motivo).
--- =============================================================================
-
-create or replace function public.prevent_org_change()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if new.org_id is distinct from old.org_id then
-    raise exception 'org_id_immutable' using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-
-do $$
-declare t text;
-begin
-  foreach t in array array['memberships','invitations','species','establishments','animals','health_events',
-                           'incidents','incident_updates','inspections','animal_notes','attachments','protocols',
-                           'tasks','alert_rules','alerts','ai_analyses','audit_logs']
-  loop
-    execute format('create trigger %I before update on public.%I for each row execute function public.prevent_org_change()',
-                   t || '_org_immutable', t);
-  end loop;
-end;
-$$;
-
--- Un animal no cambia de identidad (organización/código interno) silenciosamente:
--- el código solo lo puede modificar un supervisor o administrador.
-create or replace function public.animals_guard()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.code is distinct from old.code and auth.uid() is not null and not public.can_manage(new.org_id) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  if (new.archived_at is distinct from old.archived_at) and auth.uid() is not null and not public.can_manage(new.org_id) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-
-create trigger animals_guard before update on public.animals
-  for each row execute function public.animals_guard();
-
--- Anular registros requiere rol de gestión.
-create or replace function public.void_requires_manager()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.voided_at is not null and old.voided_at is null and auth.uid() is not null and not public.can_manage(new.org_id) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-
-create trigger health_events_void_guard before update on public.health_events
-  for each row execute function public.void_requires_manager();
-create trigger inspections_void_guard before update on public.inspections
-  for each row execute function public.void_requires_manager();
-create trigger animal_notes_void_guard before update on public.animal_notes
-  for each row execute function public.void_requires_manager();
+create trigger tenants_audit after insert or update or delete on public.tenants
+  for each row execute function public.audit_row();
+create trigger tenant_members_audit after insert or update or delete on public.tenant_members
+  for each row execute function public.audit_row();
+create trigger subscriptions_audit after insert or update on public.subscriptions
+  for each row execute function public.audit_row();
 
 -- ---------------------------------------------------------------------------
--- RLS en todas las tablas
+-- RLS
 -- ---------------------------------------------------------------------------
-do $$
-declare t text;
-begin
-  foreach t in array array['profiles','organizations','memberships','org_counters','invitations','species',
-                           'establishments','animals','health_events','incidents','incident_updates','inspections',
-                           'animal_notes','attachments','protocols','tasks','alert_rules','alerts','ai_analyses',
-                           'ai_usage','audit_logs']
-  loop
-    execute format('alter table public.%I enable row level security', t);
-  end loop;
-end;
-$$;
+alter table public.profiles enable row level security;
+alter table public.platform_admins enable row level security;
+alter table public.platform_settings enable row level security;
+alter table public.subscription_plans enable row level security;
+alter table public.tenants enable row level security;
+alter table public.tenant_counters enable row level security;
+alter table public.permissions enable row level security;
+alter table public.roles enable row level security;
+alter table public.role_permissions enable row level security;
+alter table public.tenant_members enable row level security;
+alter table public.subscriptions enable row level security;
+alter table public.invitations enable row level security;
+alter table public.audit_logs enable row level security;
 
--- ---------------------------------------------------------------------------
--- Grants (la RLS se aplica encima)
--- ---------------------------------------------------------------------------
-revoke all on all tables in schema public from anon, authenticated;
-revoke all on all functions in schema public from public, anon;
-grant usage on schema public to anon, authenticated;
-
-grant select, update on public.profiles to authenticated;
-grant select, update, delete on public.organizations to authenticated;
-grant select, update, delete on public.memberships to authenticated;
-grant select, insert, delete on public.invitations to authenticated;
-grant select, insert, update, delete on public.species to authenticated;
-grant select, insert, update, delete on public.establishments to authenticated;
-grant select, insert, update, delete on public.animals to authenticated;
-grant select, insert, update on public.health_events to authenticated;          -- sin delete
-grant select, insert, update on public.incidents to authenticated;              -- sin delete
-grant select, insert on public.incident_updates to authenticated;               -- solo agregar
-grant select, insert, update on public.inspections to authenticated;            -- sin delete
-grant select, insert, update on public.animal_notes to authenticated;           -- sin delete
-grant select, insert, update, delete on public.attachments to authenticated;
-grant select, insert, update, delete on public.protocols to authenticated;
-grant select, insert, update, delete on public.tasks to authenticated;
-grant select, update on public.alert_rules to authenticated;
-grant select, insert, update on public.alerts to authenticated;
-grant select, insert on public.ai_analyses to authenticated;
-grant select on public.ai_usage to authenticated;
-grant select on public.audit_logs to authenticated;
-
-grant execute on function
-  public.is_org_member(uuid),
-  public.has_org_role(uuid, public.org_role[]),
-  public.can_write(uuid),
-  public.can_manage(uuid),
-  public.shares_org_with(uuid),
-  public.accept_invitation(uuid),
-  public.get_invitation(uuid),
-  public.generate_protocol_tasks(uuid, integer),
-  public.rotate_animal_qr(uuid),
-  public.resolve_qr(uuid),
-  public.refresh_alerts(uuid, boolean),
-  public.consume_ai_quota(uuid, integer),
-  public.log_event(uuid, text, text, text, jsonb)
-to authenticated;
-
--- ---------------------------------------------------------------------------
--- Políticas
--- ---------------------------------------------------------------------------
-create policy profiles_read on public.profiles for select to authenticated
-  using (id = auth.uid() or public.shares_org_with(id));
+create policy profiles_select on public.profiles for select to authenticated
+  using (id = auth.uid() or public.shares_tenant_with(id));
 create policy profiles_update on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
 
-create policy organizations_read on public.organizations for select to authenticated
-  using (public.is_org_member(id));
-create policy organizations_update on public.organizations for update to authenticated
-  using (public.has_org_role(id, '{admin}')) with check (public.has_org_role(id, '{admin}'));
-create policy organizations_delete on public.organizations for delete to authenticated
-  using (public.has_org_role(id, '{admin}'));
+create policy platform_admins_self on public.platform_admins for select to authenticated
+  using (user_id = auth.uid());
 
-create policy memberships_read on public.memberships for select to authenticated
-  using (public.is_org_member(org_id));
-create policy memberships_update on public.memberships for update to authenticated
-  using (public.has_org_role(org_id, '{admin}')) with check (public.has_org_role(org_id, '{admin}'));
-create policy memberships_delete on public.memberships for delete to authenticated
-  using (user_id = auth.uid() or public.has_org_role(org_id, '{admin}'));
+create policy plans_select on public.subscription_plans for select to anon, authenticated
+  using (is_active and is_public);
 
-create policy invitations_read on public.invitations for select to authenticated
-  using (public.has_org_role(org_id, '{admin}'));
-create policy invitations_insert on public.invitations for insert to authenticated
-  with check (public.has_org_role(org_id, '{admin}') and invited_by = auth.uid());
+create policy tenants_select on public.tenants for select to authenticated
+  using (id in (select public.my_member_tenants()));
+create policy tenants_update on public.tenants for update to authenticated
+  using (id in (select public.my_writable_tenants('settings:manage')))
+  with check (id in (select public.my_writable_tenants('settings:manage')));
+create policy tenants_delete on public.tenants for delete to authenticated
+  using (id in (select public.my_tenants('billing:manage')));
+
+create policy permissions_select on public.permissions for select to authenticated using (true);
+create policy roles_select on public.roles for select to authenticated
+  using (tenant_id is null or tenant_id in (select public.my_member_tenants()));
+create policy role_permissions_select on public.role_permissions for select to authenticated
+  using (exists (select 1 from public.roles r where r.id = role_id and (r.tenant_id is null or r.tenant_id in (select public.my_member_tenants()))));
+
+create policy members_select on public.tenant_members for select to authenticated
+  using (tenant_id in (select public.my_member_tenants()));
+create policy members_update on public.tenant_members for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('members:manage')))
+  with check (tenant_id in (select public.my_writable_tenants('members:manage')));
+-- Quitar miembros (gestión del equipo) o salir uno mismo del negocio
+create policy members_delete on public.tenant_members for delete to authenticated
+  using (tenant_id in (select public.my_tenants('members:manage')) or user_id = auth.uid());
+
+create policy subscriptions_select on public.subscriptions for select to authenticated
+  using (tenant_id in (select public.my_member_tenants()));
+
+create policy invitations_select on public.invitations for select to authenticated
+  using (tenant_id in (select public.my_tenants('members:manage')));
 create policy invitations_delete on public.invitations for delete to authenticated
-  using (public.has_org_role(org_id, '{admin}'));
+  using (tenant_id in (select public.my_tenants('members:manage')));
 
--- species
-create policy species_read on public.species for select to authenticated using (public.is_org_member(org_id));
-create policy species_insert on public.species for insert to authenticated with check (public.can_manage(org_id) and not is_system);
-create policy species_update on public.species for update to authenticated
-  using (public.can_manage(org_id)) with check (public.can_manage(org_id));
-create policy species_delete on public.species for delete to authenticated
-  using (public.has_org_role(org_id, '{admin}') and not is_system);
+create policy audit_select on public.audit_logs for select to authenticated
+  using (tenant_id in (select public.my_tenants('audit:read')));
 
--- establishments
-create policy establishments_read on public.establishments for select to authenticated using (public.is_org_member(org_id));
-create policy establishments_insert on public.establishments for insert to authenticated with check (public.can_manage(org_id));
-create policy establishments_update on public.establishments for update to authenticated
-  using (public.can_manage(org_id)) with check (public.can_manage(org_id));
-create policy establishments_delete on public.establishments for delete to authenticated
-  using (public.has_org_role(org_id, '{admin}'));
+-- ---------------------------------------------------------------------------
+-- Privilegios (la RLS se aplica encima). Supabase otorga todo por defecto:
+-- se revoca y se concede solo lo necesario, columna por columna cuando hace falta.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
 
--- animals
-create policy animals_read on public.animals for select to authenticated using (public.is_org_member(org_id));
-create policy animals_insert on public.animals for insert to authenticated with check (public.can_write(org_id));
-create policy animals_update on public.animals for update to authenticated
-  using (public.can_write(org_id)) with check (public.can_write(org_id));
-create policy animals_delete on public.animals for delete to authenticated
-  using (public.has_org_role(org_id, '{admin}'));
+revoke all on table public.profiles, public.platform_admins, public.platform_settings, public.subscription_plans,
+  public.tenants, public.tenant_counters, public.permissions, public.roles, public.role_permissions,
+  public.tenant_members, public.subscriptions, public.invitations, public.audit_logs
+from anon, authenticated;
 
--- health_events
-create policy health_events_read on public.health_events for select to authenticated using (public.is_org_member(org_id));
-create policy health_events_insert on public.health_events for insert to authenticated
-  with check (public.can_write(org_id) and created_by = auth.uid() and voided_at is null);
-create policy health_events_update on public.health_events for update to authenticated
-  using (public.can_manage(org_id)) with check (public.can_manage(org_id));
+grant select on public.profiles to authenticated;
+grant update (full_name, phone) on public.profiles to authenticated;
+grant select on public.platform_admins to authenticated;
+grant select on public.subscription_plans to anon, authenticated;
+grant select, delete on public.tenants to authenticated;
+grant update (name, legal_name, tax_id, phone, email, address, city, province, currency, timezone, order_prefix, receipt_terms)
+  on public.tenants to authenticated;
+grant select on public.permissions, public.roles, public.role_permissions to authenticated;
+grant select, delete on public.tenant_members to authenticated;
+grant update (role_id, status) on public.tenant_members to authenticated;
+grant select on public.subscriptions to authenticated;
+grant select, delete on public.invitations to authenticated;
+grant select on public.audit_logs to authenticated;
 
--- incidents
-create policy incidents_read on public.incidents for select to authenticated using (public.is_org_member(org_id));
-create policy incidents_insert on public.incidents for insert to authenticated
-  with check (public.can_write(org_id) and created_by = auth.uid());
-create policy incidents_update on public.incidents for update to authenticated
-  using (public.can_write(org_id)) with check (public.can_write(org_id));
+revoke all on function
+  public.set_updated_at(), public.random_token(), public.hash_token(text), public.handle_new_user(),
+  public.is_platform_admin(), public.platform_setting(text), public.next_counter(uuid, text),
+  public.tenant_access(uuid), public.my_tenants(text), public.my_writable_tenants(text), public.my_member_tenants(),
+  public.has_permission(uuid, text), public.assert_can(uuid, text), public.member_rank(uuid, uuid),
+  public.shares_tenant_with(uuid), public.guard_tenant_members(),
+  public.create_tenant(text, text, text, text, text), public.create_invitation(uuid, text, uuid),
+  public.get_invitation(text), public.accept_invitation(text), public.audit_row(),
+  public.log_event(uuid, text, text, text, jsonb)
+from public, anon, authenticated;
 
-create policy incident_updates_read on public.incident_updates for select to authenticated using (public.is_org_member(org_id));
-create policy incident_updates_insert on public.incident_updates for insert to authenticated
-  with check (public.can_write(org_id) and author_id = auth.uid());
+grant execute on function
+  public.is_platform_admin(), public.tenant_access(uuid), public.my_tenants(text), public.my_writable_tenants(text),
+  public.my_member_tenants(), public.member_rank(uuid, uuid), public.has_permission(uuid, text), public.shares_tenant_with(uuid),
+  public.create_tenant(text, text, text, text, text), public.create_invitation(uuid, text, uuid),
+  public.get_invitation(text), public.accept_invitation(text), public.log_event(uuid, text, text, text, jsonb)
+to authenticated;
 
--- inspections (el inspector puede completar su propia inspección durante 24 h)
-create policy inspections_read on public.inspections for select to authenticated using (public.is_org_member(org_id));
-create policy inspections_insert on public.inspections for insert to authenticated
-  with check (public.can_write(org_id) and inspector_id = auth.uid() and voided_at is null);
-create policy inspections_update on public.inspections for update to authenticated
-  using (public.can_manage(org_id) or (public.can_write(org_id) and inspector_id = auth.uid() and created_at > now() - interval '24 hours'))
-  with check (public.can_write(org_id));
-
--- animal_notes
-create policy animal_notes_read on public.animal_notes for select to authenticated using (public.is_org_member(org_id));
-create policy animal_notes_insert on public.animal_notes for insert to authenticated
-  with check (public.can_write(org_id) and author_id = auth.uid() and voided_at is null);
-create policy animal_notes_update on public.animal_notes for update to authenticated
-  using (public.can_manage(org_id)) with check (public.can_manage(org_id));
-
--- attachments
-create policy attachments_read on public.attachments for select to authenticated using (public.is_org_member(org_id));
-create policy attachments_insert on public.attachments for insert to authenticated
-  with check (public.can_write(org_id) and uploaded_by = auth.uid());
-create policy attachments_update on public.attachments for update to authenticated
-  using (public.can_manage(org_id) or uploaded_by = auth.uid()) with check (public.can_write(org_id));
-create policy attachments_delete on public.attachments for delete to authenticated
-  using (public.can_manage(org_id));
-
--- protocols (borradores: supervisor/admin; validación: admin — ver trigger)
-create policy protocols_read on public.protocols for select to authenticated using (public.is_org_member(org_id));
-create policy protocols_insert on public.protocols for insert to authenticated with check (public.can_manage(org_id));
-create policy protocols_update on public.protocols for update to authenticated
-  using (public.can_manage(org_id)) with check (public.can_manage(org_id));
-create policy protocols_delete on public.protocols for delete to authenticated
-  using (public.has_org_role(org_id, '{admin}') and status <> 'validated');
-
--- tasks
-create policy tasks_read on public.tasks for select to authenticated using (public.is_org_member(org_id));
-create policy tasks_insert on public.tasks for insert to authenticated with check (public.can_write(org_id));
-create policy tasks_update on public.tasks for update to authenticated
-  using (public.can_write(org_id)) with check (public.can_write(org_id));
-create policy tasks_delete on public.tasks for delete to authenticated using (public.can_manage(org_id));
-
--- alert rules (solo administrador)
-create policy alert_rules_read on public.alert_rules for select to authenticated using (public.is_org_member(org_id));
-create policy alert_rules_update on public.alert_rules for update to authenticated
-  using (public.has_org_role(org_id, '{admin}')) with check (public.has_org_role(org_id, '{admin}'));
-
--- alerts
-create policy alerts_read on public.alerts for select to authenticated using (public.is_org_member(org_id));
-create policy alerts_insert on public.alerts for insert to authenticated
-  with check (public.can_write(org_id) and rule_key = 'manual' and created_by = auth.uid());
-create policy alerts_update on public.alerts for update to authenticated
-  using (public.can_write(org_id)) with check (public.can_write(org_id));
-
--- ai
-create policy ai_analyses_read on public.ai_analyses for select to authenticated using (public.is_org_member(org_id));
-create policy ai_analyses_insert on public.ai_analyses for insert to authenticated
-  with check (public.can_write(org_id) and created_by = auth.uid());
-create policy ai_usage_read on public.ai_usage for select to authenticated using (public.is_org_member(org_id));
-
--- audit
-create policy audit_logs_read on public.audit_logs for select to authenticated using (public.can_manage(org_id));
-
--- ===== supabase/migrations/20261211000006_org_storage.sql =====
+-- ═══ 20261215000002_operations.sql ═══
 -- =============================================================================
--- VETGUARD — Alta de organizaciones y almacenamiento de archivos
+-- NEXUS REPAIR 2.0 — 0002 Operación
+-- Clientes (CRM), dispositivos, órdenes de reparación, historial de estados,
+-- fotos, repuestos usados, inventario (categorías, proveedores, productos,
+-- movimientos, compras) y garantías.
+--
+-- Reglas
+--   * products.stock / avg_cost y los importes derivados de una orden NO se
+--     pueden actualizar directamente: solo cambian a través de las funciones
+--     transaccionales de este archivo, que bloquean la fila y registran el
+--     movimiento (stock_movements es inmutable).
+--   * El estado de una orden solo cambia con change_repair_status() /
+--     cancel_repair_order(), que dejan historial.
+--   * No existe ningún campo para contraseñas o patrones de desbloqueo.
 -- =============================================================================
 
-create or replace function public.seed_species(p_org uuid)
-returns void
-language sql
-security definer
-set search_path = ''
-as $$
-  insert into public.species (org_id, code, name, icon, is_system) values
-    (p_org, 'equine', 'Equino (caballo)', 'horse', true),
-    (p_org, 'bovine', 'Bovino', 'cow', true),
-    (p_org, 'canine', 'Canino (perro)', 'dog', true),
-    (p_org, 'feline', 'Felino (gato)', 'cat', true),
-    (p_org, 'ovine', 'Ovino (oveja)', 'sheep', true),
-    (p_org, 'caprine', 'Caprino (cabra)', 'goat', true)
-  on conflict (org_id, code) do nothing;
-$$;
+create extension if not exists pg_trgm with schema extensions;
+-- Supabase ya lo concede; se repite para que la migración sea portable.
+grant usage on schema extensions to authenticated;
 
--- El usuario que crea la organización queda como Administrador.
-create or replace function public.create_organization(p_name text, p_slug text, p_kind text default null, p_region text default null)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_user uuid := auth.uid();
-  v_org  uuid;
-  v_owned integer;
+-- ---------------------------------------------------------------------------
+-- Utilidades
+-- ---------------------------------------------------------------------------
+/**
+ * Teléfono normalizado (formato nacional argentino de 10 dígitos: área + número)
+ * para búsquedas y detección de duplicados. Quita el prefijo internacional
+ * (00/54), el 9 de celulares, el 0 de larga distancia y el 15 que sigue al
+ * código de área: "0351 15 555-1234" y "+54 9 351 555-1234" → "3515551234".
+ * Mantener en sincronía con normalizePhone() en src/lib/phone.ts.
+ */
+create or replace function public.normalize_phone(p_phone text)
+returns text language plpgsql immutable set search_path = '' as $$
+declare d text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
 begin
-  if v_user is null then
-    raise exception 'not_authenticated' using errcode = '42501';
+  if d like '00%' then d := substr(d, 3); end if;
+  if length(d) > 10 and d like '54%' then
+    d := substr(d, 3);
+    if length(d) > 10 and d like '9%' then d := substr(d, 2); end if;
   end if;
-  select count(*) into v_owned from public.organizations where created_by = v_user and not is_demo;
-  if v_owned >= 20 then
-    raise exception 'org_limit' using errcode = 'P0001';
+  if d like '0%' then d := substr(d, 2); end if;
+  if length(d) = 12 then
+    if substr(d, 3, 2) = '15' then d := substr(d, 1, 2) || substr(d, 5);
+    elsif substr(d, 4, 2) = '15' then d := substr(d, 1, 3) || substr(d, 6);
+    elsif substr(d, 5, 2) = '15' then d := substr(d, 1, 4) || substr(d, 7);
+    end if;
   end if;
-
-  insert into public.organizations (name, slug, kind, region, created_by)
-  values (btrim(p_name), lower(btrim(p_slug)), nullif(btrim(p_kind), ''), nullif(btrim(p_region), ''), v_user)
-  returning id into v_org;
-
-  insert into public.memberships (org_id, user_id, role) values (v_org, v_user, 'admin');
-  perform public.seed_species(v_org);
-  perform public.seed_alert_rules(v_org);
-  return v_org;
+  return nullif(right(d, 10), '');
 end;
 $$;
 
-grant execute on function public.create_organization(text, text, text, text) to authenticated;
-
--- Vincular un análisis de IA con el incidente creado a partir de él.
-grant update (incident_id) on public.ai_analyses to authenticated;
-create policy ai_analyses_update on public.ai_analyses for update to authenticated
-  using (public.can_write(org_id)) with check (public.can_write(org_id));
+/** Texto sin acentos y en minúsculas para búsquedas. */
+create or replace function public.search_text(p text)
+returns text language sql immutable set search_path = '' as $$
+  select lower(translate(coalesce(p, ''), 'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun'));
+$$;
 
 -- ---------------------------------------------------------------------------
--- Supabase Storage: bucket privado, una carpeta por organización.
---   <org_id>/animals/<animal_id>/<archivo>
--- Se omite si el esquema storage no existe (tests sobre Postgres puro).
+-- Clientes
 -- ---------------------------------------------------------------------------
-do $$
+create table public.customers (
+  id                   uuid primary key default gen_random_uuid(),
+  tenant_id            uuid not null references public.tenants (id) on delete cascade,
+  full_name            text not null check (char_length(full_name) between 2 and 120),
+  phone                text check (char_length(phone) <= 40),
+  phone_normalized     text generated always as (public.normalize_phone(phone)) stored,
+  email                text check (char_length(email) <= 120),
+  document_id          text check (char_length(document_id) <= 20),
+  notes                text check (char_length(notes) <= 2000),
+  tags                 text[] not null default '{}',
+  segment              text not null default 'regular' check (segment in ('regular', 'frequent', 'vip', 'business', 'problematic')),
+  contact_preference   text not null default 'whatsapp' check (contact_preference in ('whatsapp', 'phone', 'email', 'none')),
+  marketing_consent    boolean not null default false,
+  marketing_consent_at timestamptz,
+  referred_by          uuid references public.customers (id) on delete set null,
+  search               text generated always as (public.search_text(full_name || ' ' || coalesce(phone, '') || ' ' || coalesce(email, ''))) stored,
+  archived_at          timestamptz,
+  created_by           uuid references auth.users (id) on delete set null,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  constraint customers_not_self_referred check (referred_by is null or referred_by <> id)
+);
+create index customers_tenant_idx on public.customers (tenant_id, created_at desc);
+create index customers_phone_idx on public.customers (tenant_id, phone_normalized);
+create index customers_search_idx on public.customers using gin (search extensions.gin_trgm_ops);
+create trigger customers_updated_at before update on public.customers
+  for each row execute function public.set_updated_at();
+
+create or replace function public.customers_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(new.created_by, auth.uid());
+  elsif new.tenant_id <> old.tenant_id then
+    raise exception 'tenant_immutable';
+  end if;
+  if new.marketing_consent and (tg_op = 'INSERT' or not old.marketing_consent) then
+    new.marketing_consent_at := now();
+  elsif not new.marketing_consent then
+    new.marketing_consent_at := null;
+  end if;
+  if new.referred_by is not null and not exists (select 1 from public.customers c where c.id = new.referred_by and c.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  return new;
+end;
+$$;
+create trigger customers_before_write before insert or update on public.customers
+  for each row execute function public.customers_before_write();
+
+/**
+ * Posibles duplicados: mismo teléfono, mismo correo o nombre muy parecido.
+ * Corre con los permisos del usuario (RLS), así que solo ve su negocio.
+ */
+create or replace function public.find_customer_duplicates(p_tenant uuid, p_name text, p_phone text, p_email text default null, p_exclude uuid default null)
+returns table (id uuid, full_name text, phone text, email text, reason text, score real)
+language sql stable set search_path = '' as $$
+  select c.id, c.full_name, c.phone, c.email,
+    case
+      when public.normalize_phone(p_phone) is not null and c.phone_normalized = public.normalize_phone(p_phone) then 'phone'
+      when nullif(trim(p_email), '') is not null and lower(c.email) = lower(trim(p_email)) then 'email'
+      else 'name'
+    end,
+    extensions.similarity(public.search_text(c.full_name), public.search_text(p_name))
+  from public.customers c
+  where c.tenant_id = p_tenant and c.archived_at is null and (p_exclude is null or c.id <> p_exclude)
+    and (
+      (public.normalize_phone(p_phone) is not null and c.phone_normalized = public.normalize_phone(p_phone))
+      or (nullif(trim(p_email), '') is not null and lower(c.email) = lower(trim(p_email)))
+      or extensions.similarity(public.search_text(c.full_name), public.search_text(p_name)) >= 0.55
+    )
+  order by 6 desc
+  limit 5;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Dispositivos
+-- El IMEI y el número de serie son datos sensibles y opcionales.
+-- ---------------------------------------------------------------------------
+create table public.devices (
+  id             uuid primary key default gen_random_uuid(),
+  tenant_id      uuid not null references public.tenants (id) on delete cascade,
+  customer_id    uuid not null references public.customers (id) on delete cascade,
+  brand          text not null check (char_length(brand) between 1 and 60),
+  model          text not null check (char_length(model) between 1 and 80),
+  color          text check (char_length(color) <= 40),
+  imei           text check (imei ~ '^[0-9]{14,16}$'),
+  serial_number  text check (char_length(serial_number) <= 60),
+  notes          text check (char_length(notes) <= 1000),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index devices_customer_idx on public.devices (tenant_id, customer_id);
+create index devices_imei_idx on public.devices (tenant_id, imei) where imei is not null;
+create trigger devices_updated_at before update on public.devices
+  for each row execute function public.set_updated_at();
+
+/** Garantiza que las referencias apunten a filas del mismo tenant. */
+create or replace function public.devices_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and new.tenant_id <> old.tenant_id then raise exception 'tenant_immutable'; end if;
+  if not exists (select 1 from public.customers c where c.id = new.customer_id and c.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  return new;
+end;
+$$;
+create trigger devices_before_write before insert or update on public.devices
+  for each row execute function public.devices_before_write();
+
+-- ---------------------------------------------------------------------------
+-- Inventario: categorías, proveedores, productos y movimientos
+-- ---------------------------------------------------------------------------
+create table public.categories (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  name        text not null check (char_length(name) between 2 and 60),
+  sort_order  integer not null default 0,
+  created_at  timestamptz not null default now(),
+  unique (tenant_id, name)
+);
+
+create table public.suppliers (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  name        text not null check (char_length(name) between 2 and 120),
+  contact_name text check (char_length(contact_name) <= 120),
+  phone       text check (char_length(phone) <= 40),
+  email       text check (char_length(email) <= 120),
+  notes       text check (char_length(notes) <= 1000),
+  archived_at timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (tenant_id, name)
+);
+create trigger suppliers_updated_at before update on public.suppliers
+  for each row execute function public.set_updated_at();
+
+create table public.products (
+  id                 uuid primary key default gen_random_uuid(),
+  tenant_id          uuid not null references public.tenants (id) on delete cascade,
+  sku                text check (char_length(sku) between 1 and 40),
+  name               text not null check (char_length(name) between 2 and 160),
+  category_id        uuid references public.categories (id) on delete set null,
+  compatible_brand   text check (char_length(compatible_brand) <= 60),
+  compatible_model   text check (char_length(compatible_model) <= 120),
+  supplier_id        uuid references public.suppliers (id) on delete set null,
+  purchase_price     numeric(12, 2) not null default 0 check (purchase_price >= 0), -- último precio de compra
+  avg_cost           numeric(12, 2) not null default 0 check (avg_cost >= 0),       -- costo promedio ponderado
+  sale_price         numeric(12, 2) not null default 0 check (sale_price >= 0),
+  stock              numeric(12, 2) not null default 0 check (stock >= 0),
+  min_stock          numeric(12, 2) not null default 0 check (min_stock >= 0),
+  location           text check (char_length(location) <= 60),
+  is_active          boolean not null default true,
+  search             text generated always as (public.search_text(name || ' ' || coalesce(sku, '') || ' ' || coalesce(compatible_brand, '') || ' ' || coalesce(compatible_model, ''))) stored,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+create unique index products_sku_idx on public.products (tenant_id, lower(sku)) where sku is not null;
+create index products_tenant_idx on public.products (tenant_id, name);
+create index products_search_idx on public.products using gin (search extensions.gin_trgm_ops);
+create index products_low_stock_idx on public.products (tenant_id) where is_active and stock <= min_stock;
+create trigger products_updated_at before update on public.products
+  for each row execute function public.set_updated_at();
+
+create or replace function public.products_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and new.tenant_id <> old.tenant_id then raise exception 'tenant_immutable'; end if;
+  if new.category_id is not null and not exists (select 1 from public.categories c where c.id = new.category_id and c.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if new.supplier_id is not null and not exists (select 1 from public.suppliers s where s.id = new.supplier_id and s.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if tg_op = 'INSERT' then
+    -- El costo promedio inicial es el precio de compra informado.
+    new.avg_cost := new.purchase_price;
+  end if;
+  return new;
+end;
+$$;
+create trigger products_before_write before insert or update on public.products
+  for each row execute function public.products_before_write();
+
+create table public.stock_movements (
+  id              uuid primary key default gen_random_uuid(),
+  tenant_id       uuid not null references public.tenants (id) on delete cascade,
+  product_id      uuid not null references public.products (id) on delete cascade,
+  kind            text not null check (kind in ('initial', 'purchase', 'sale', 'sale_return', 'repair_use', 'repair_return', 'adjustment')),
+  quantity        numeric(12, 2) not null check (quantity <> 0), -- positivo entra, negativo sale
+  unit_cost       numeric(12, 2) not null default 0,
+  balance_after   numeric(12, 2) not null,
+  reference_type  text check (reference_type in ('repair_part', 'purchase', 'sale')),
+  reference_id    uuid,
+  note            text check (char_length(note) <= 300),
+  created_by      uuid references auth.users (id) on delete set null,
+  created_at      timestamptz not null default now()
+);
+create index stock_movements_product_idx on public.stock_movements (tenant_id, product_id, created_at desc);
+
+/**
+ * Núcleo de stock (uso interno). Bloquea el producto, valida que no quede
+ * negativo, actualiza el costo promedio en entradas con costo, y registra
+ * el movimiento. Devuelve el id del movimiento.
+ */
+create or replace function public.apply_stock_movement(
+  p_product uuid, p_kind text, p_quantity numeric, p_unit_cost numeric, p_ref_type text, p_ref_id uuid, p_note text
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_p public.products%rowtype;
+  v_new numeric;
+  v_cost numeric;
+  v_id uuid;
+begin
+  select * into v_p from public.products where id = p_product for update;
+  if not found then raise exception 'not_found'; end if;
+  v_new := v_p.stock + p_quantity;
+  if v_new < 0 then raise exception 'insufficient_stock'; end if;
+  v_cost := coalesce(p_unit_cost, v_p.avg_cost);
+
+  if p_quantity > 0 and p_kind in ('purchase', 'adjustment', 'initial') and p_unit_cost is not null then
+    update public.products set
+      avg_cost = round(((greatest(v_p.stock, 0) * v_p.avg_cost) + (p_quantity * p_unit_cost)) / nullif(greatest(v_p.stock, 0) + p_quantity, 0), 2),
+      purchase_price = case when p_kind = 'purchase' then p_unit_cost else purchase_price end,
+      stock = v_new
+    where id = p_product;
+  else
+    update public.products set stock = v_new where id = p_product;
+  end if;
+
+  insert into public.stock_movements (tenant_id, product_id, kind, quantity, unit_cost, balance_after, reference_type, reference_id, note, created_by)
+  values (v_p.tenant_id, p_product, p_kind, p_quantity, v_cost, v_new, p_ref_type, p_ref_id, left(p_note, 300), auth.uid())
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+/** Stock inicial al crear un producto: queda como movimiento 'initial'. */
+create or replace function public.products_initial_stock()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.stock > 0 then
+    insert into public.stock_movements (tenant_id, product_id, kind, quantity, unit_cost, balance_after, note, created_by)
+    values (new.tenant_id, new.id, 'initial', new.stock, new.avg_cost, new.stock, 'Stock inicial', auth.uid());
+  end if;
+  return new;
+end;
+$$;
+create trigger products_initial_stock after insert on public.products
+  for each row execute function public.products_initial_stock();
+
+/** Ajuste manual de stock (conteo físico, rotura, pérdida…). */
+create or replace function public.adjust_stock(p_product uuid, p_quantity numeric, p_note text, p_unit_cost numeric default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_tenant uuid;
+begin
+  select tenant_id into v_tenant from public.products where id = p_product;
+  if v_tenant is null then raise exception 'not_found'; end if;
+  perform public.assert_can(v_tenant, 'inventory:adjust');
+  if p_quantity = 0 then raise exception 'invalid_quantity'; end if;
+  if char_length(trim(coalesce(p_note, ''))) < 3 then raise exception 'reason_required'; end if;
+  return public.apply_stock_movement(p_product, 'adjustment', p_quantity, p_unit_cost, null, null, p_note);
+end;
+$$;
+
+-- Compras a proveedores (la función que las registra está en 0003, porque
+-- genera el egreso correspondiente).
+create table public.purchases (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references public.tenants (id) on delete cascade,
+  number        text not null,
+  supplier_id   uuid references public.suppliers (id) on delete set null,
+  purchased_at  date not null default current_date,
+  invoice_ref   text check (char_length(invoice_ref) <= 60),
+  total         numeric(12, 2) not null default 0 check (total >= 0),
+  notes         text check (char_length(notes) <= 1000),
+  created_by    uuid references auth.users (id) on delete set null,
+  created_at    timestamptz not null default now(),
+  unique (tenant_id, number)
+);
+create index purchases_tenant_idx on public.purchases (tenant_id, purchased_at desc);
+
+create table public.purchase_items (
+  id           uuid primary key default gen_random_uuid(),
+  tenant_id    uuid not null references public.tenants (id) on delete cascade,
+  purchase_id  uuid not null references public.purchases (id) on delete cascade,
+  product_id   uuid not null references public.products (id) on delete restrict,
+  quantity     numeric(12, 2) not null check (quantity > 0),
+  unit_cost    numeric(12, 2) not null check (unit_cost >= 0)
+);
+create index purchase_items_purchase_idx on public.purchase_items (purchase_id);
+create index purchase_items_product_idx on public.purchase_items (tenant_id, product_id);
+
+-- ---------------------------------------------------------------------------
+-- Garantías: políticas por negocio y tipo de servicio
+-- ---------------------------------------------------------------------------
+create table public.warranty_policies (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references public.tenants (id) on delete cascade,
+  name          text not null check (char_length(name) between 2 and 80),
+  service_type  text check (char_length(service_type) <= 80),
+  days          integer not null check (days between 0 and 1095),
+  conditions    text check (char_length(conditions) <= 4000),
+  is_default    boolean not null default false,
+  is_active     boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (tenant_id, name)
+);
+create unique index warranty_policies_default on public.warranty_policies (tenant_id) where is_default;
+create trigger warranty_policies_updated_at before update on public.warranty_policies
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Órdenes de reparación
+-- ---------------------------------------------------------------------------
+create table public.repair_orders (
+  id                     uuid primary key default gen_random_uuid(),
+  tenant_id              uuid not null references public.tenants (id) on delete cascade,
+  seq                    bigint not null,
+  order_number           text not null,
+  customer_id            uuid not null references public.customers (id) on delete restrict,
+  device_id              uuid not null references public.devices (id) on delete restrict,
+  contact_phone          text check (char_length(contact_phone) <= 40),
+  status                 text not null default 'received' check (status in (
+                           'received', 'diagnosing', 'quote_sent', 'awaiting_approval', 'awaiting_parts',
+                           'repairing', 'testing', 'ready', 'delivered', 'canceled')),
+  intake_condition       text check (char_length(intake_condition) <= 2000),
+  accessories            text check (char_length(accessories) <= 300),
+  reported_issue         text not null check (char_length(reported_issue) between 2 and 2000),
+  diagnosis              text check (char_length(diagnosis) <= 4000),
+  work_performed         text check (char_length(work_performed) <= 4000),
+  service_type           text check (char_length(service_type) <= 80),
+  labor_cost             numeric(12, 2) not null default 0 check (labor_cost >= 0),
+  parts_cost             numeric(12, 2) not null default 0 check (parts_cost >= 0), -- derivado de repair_parts
+  quoted_price           numeric(12, 2) check (quoted_price >= 0),
+  final_price            numeric(12, 2) check (final_price >= 0),
+  amount_paid            numeric(12, 2) not null default 0 check (amount_paid >= 0), -- derivado de payments (0003)
+  technician_id          uuid references auth.users (id) on delete set null,
+  received_at            timestamptz not null default now(),
+  estimated_delivery_at  timestamptz,
+  delivered_at           timestamptz,
+  quote_approved_at      timestamptz,
+  customer_accepted_at   timestamptz, -- aceptación de condiciones en la recepción
+  delivered_with_debt_by uuid references auth.users (id) on delete set null,
+  canceled_reason        text check (char_length(canceled_reason) <= 500),
+  warranty_policy_id     uuid references public.warranty_policies (id) on delete set null,
+  warranty_days          integer not null default 0 check (warranty_days between 0 and 1095),
+  notes                  text check (char_length(notes) <= 4000),
+  created_by             uuid references auth.users (id) on delete set null,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now(),
+  unique (tenant_id, seq),
+  unique (tenant_id, order_number)
+);
+create index repair_orders_tenant_status_idx on public.repair_orders (tenant_id, status, received_at desc);
+create index repair_orders_customer_idx on public.repair_orders (tenant_id, customer_id, received_at desc);
+create index repair_orders_received_idx on public.repair_orders (tenant_id, received_at desc);
+create index repair_orders_delivered_idx on public.repair_orders (tenant_id, delivered_at) where delivered_at is not null;
+create index repair_orders_technician_idx on public.repair_orders (tenant_id, technician_id) where technician_id is not null;
+create trigger repair_orders_updated_at before update on public.repair_orders
+  for each row execute function public.set_updated_at();
+
+/** Importe que se le cobra al cliente: final si existe, si no, el presupuesto. */
+create or replace function public.repair_total(o public.repair_orders)
+returns numeric language sql immutable set search_path = '' as $$
+  select coalesce(o.final_price, o.quoted_price, 0);
+$$;
+
+create or replace function public.repair_orders_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.tenant_id <> old.tenant_id or new.seq <> old.seq or new.order_number <> old.order_number then
+      raise exception 'tenant_immutable';
+    end if;
+    -- Una orden cerrada solo admite cambios en las observaciones.
+    if old.status in ('delivered', 'canceled') and current_user = 'authenticated' and (
+      new.final_price is distinct from old.final_price or new.quoted_price is distinct from old.quoted_price
+      or new.labor_cost is distinct from old.labor_cost or new.customer_id is distinct from old.customer_id
+      or new.device_id is distinct from old.device_id or new.diagnosis is distinct from old.diagnosis
+      or new.work_performed is distinct from old.work_performed or new.warranty_days is distinct from old.warranty_days
+    ) then
+      raise exception 'repair_locked';
+    end if;
+  end if;
+  if not exists (select 1 from public.customers c where c.id = new.customer_id and c.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if not exists (select 1 from public.devices d where d.id = new.device_id and d.tenant_id = new.tenant_id and d.customer_id = new.customer_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if new.technician_id is not null and not exists (
+    select 1 from public.tenant_members m where m.tenant_id = new.tenant_id and m.user_id = new.technician_id
+  ) then
+    raise exception 'invalid_reference';
+  end if;
+  if new.warranty_policy_id is not null and not exists (
+    select 1 from public.warranty_policies w where w.id = new.warranty_policy_id and w.tenant_id = new.tenant_id
+  ) then
+    raise exception 'invalid_reference';
+  end if;
+  return new;
+end;
+$$;
+create trigger repair_orders_before_write before insert or update on public.repair_orders
+  for each row execute function public.repair_orders_before_write();
+
+create table public.repair_status_history (
+  id               bigint generated always as identity primary key,
+  tenant_id        uuid not null references public.tenants (id) on delete cascade,
+  repair_order_id  uuid not null references public.repair_orders (id) on delete cascade,
+  from_status      text,
+  to_status        text not null,
+  note             text check (char_length(note) <= 500),
+  changed_by       uuid references auth.users (id) on delete set null,
+  created_at       timestamptz not null default now()
+);
+create index repair_status_history_order_idx on public.repair_status_history (repair_order_id, created_at);
+create index repair_status_history_tenant_idx on public.repair_status_history (tenant_id, created_at desc);
+
+create table public.repair_photos (
+  id               uuid primary key default gen_random_uuid(),
+  tenant_id        uuid not null references public.tenants (id) on delete cascade,
+  repair_order_id  uuid not null references public.repair_orders (id) on delete cascade,
+  storage_path     text not null unique check (char_length(storage_path) <= 300),
+  kind             text not null default 'intake' check (kind in ('intake', 'diagnosis', 'delivery', 'other')),
+  caption          text check (char_length(caption) <= 200),
+  size_bytes       integer check (size_bytes > 0),
+  uploaded_by      uuid references auth.users (id) on delete set null,
+  created_at       timestamptz not null default now()
+);
+create index repair_photos_order_idx on public.repair_photos (repair_order_id);
+
+create table public.repair_parts (
+  id                 uuid primary key default gen_random_uuid(),
+  tenant_id          uuid not null references public.tenants (id) on delete cascade,
+  repair_order_id    uuid not null references public.repair_orders (id) on delete cascade,
+  product_id         uuid references public.products (id) on delete restrict, -- null = repuesto externo, sin stock
+  description        text not null check (char_length(description) between 1 and 160),
+  quantity           numeric(12, 2) not null check (quantity > 0),
+  unit_cost          numeric(12, 2) not null default 0 check (unit_cost >= 0),
+  unit_price         numeric(12, 2) not null default 0 check (unit_price >= 0),
+  stock_movement_id  uuid references public.stock_movements (id) on delete set null,
+  reverted_at        timestamptz,
+  reverted_by        uuid references auth.users (id) on delete set null,
+  created_by         uuid references auth.users (id) on delete set null,
+  created_at         timestamptz not null default now()
+);
+create index repair_parts_order_idx on public.repair_parts (repair_order_id);
+create index repair_parts_product_idx on public.repair_parts (tenant_id, product_id);
+
+create table public.warranties (
+  id               uuid primary key default gen_random_uuid(),
+  tenant_id        uuid not null references public.tenants (id) on delete cascade,
+  repair_order_id  uuid not null unique references public.repair_orders (id) on delete cascade,
+  policy_id        uuid references public.warranty_policies (id) on delete set null,
+  service_type     text check (char_length(service_type) <= 80),
+  starts_at        timestamptz not null,
+  ends_at          timestamptz not null,
+  conditions       text check (char_length(conditions) <= 4000),
+  status           text not null default 'active' check (status in ('active', 'claimed', 'voided')),
+  voided_reason    text check (char_length(voided_reason) <= 300),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  check (ends_at >= starts_at)
+);
+create index warranties_tenant_ends_idx on public.warranties (tenant_id, ends_at);
+create trigger warranties_updated_at before update on public.warranties
+  for each row execute function public.set_updated_at();
+
+create table public.warranty_claims (
+  id                    uuid primary key default gen_random_uuid(),
+  tenant_id             uuid not null references public.tenants (id) on delete cascade,
+  warranty_id           uuid not null references public.warranties (id) on delete cascade,
+  reported_at           timestamptz not null default now(),
+  description           text not null check (char_length(description) between 3 and 2000),
+  status                text not null default 'open' check (status in ('open', 'resolved', 'rejected')),
+  resolution            text check (char_length(resolution) <= 2000),
+  resolved_at           timestamptz,
+  new_repair_order_id   uuid references public.repair_orders (id) on delete set null,
+  created_by            uuid references auth.users (id) on delete set null,
+  created_at            timestamptz not null default now()
+);
+create index warranty_claims_warranty_idx on public.warranty_claims (warranty_id);
+
+create or replace function public.warranty_claims_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if not exists (select 1 from public.warranties w where w.id = new.warranty_id and w.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    if exists (select 1 from public.warranties w where w.id = new.warranty_id and (w.status = 'voided' or w.ends_at < now())) then
+      raise exception 'warranty_not_active';
+    end if;
+  end if;
+  if new.status <> 'open' and new.resolved_at is null then new.resolved_at := now(); end if;
+  return new;
+end;
+$$;
+create trigger warranty_claims_before_write before insert or update on public.warranty_claims
+  for each row execute function public.warranty_claims_before_write();
+
+create or replace function public.warranty_claims_after_insert()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.warranties set status = 'claimed' where id = new.warranty_id and status = 'active';
+  return new;
+end;
+$$;
+create trigger warranty_claims_after_insert after insert on public.warranty_claims
+  for each row execute function public.warranty_claims_after_insert();
+
+-- ---------------------------------------------------------------------------
+-- Funciones transaccionales de reparaciones
+-- ---------------------------------------------------------------------------
+
+/**
+ * Crea una orden (y el dispositivo, si es nuevo) en una sola transacción.
+ * p_device: {brand, model, color, imei, serial_number} cuando p_device_id es null.
+ * p_order:  {contact_phone, intake_condition, accessories, reported_issue, service_type,
+ *            quoted_price, estimated_delivery_at, technician_id, warranty_policy_id,
+ *            notes, customer_accepted}
+ */
+create or replace function public.create_repair_order(p_tenant uuid, p_customer uuid, p_device_id uuid, p_device jsonb, p_order jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_device uuid := p_device_id;
+  v_seq bigint;
+  v_prefix text;
+  v_order uuid;
+  v_policy public.warranty_policies%rowtype;
+  v_limit integer;
+begin
+  perform public.assert_can(p_tenant, 'repairs:write');
+  if not exists (select 1 from public.customers where id = p_customer and tenant_id = p_tenant) then
+    raise exception 'invalid_reference';
+  end if;
+
+  -- Límite mensual de reparaciones del plan
+  select (p.limits ->> 'max_repairs_month')::integer into v_limit
+  from public.subscriptions s join public.subscription_plans p on p.id = s.plan_id where s.tenant_id = p_tenant;
+  if v_limit is not null and (
+    select count(*) from public.repair_orders where tenant_id = p_tenant and received_at >= date_trunc('month', now())
+  ) >= v_limit then
+    raise exception 'plan_limit_repairs';
+  end if;
+
+  if v_device is null then
+    insert into public.devices (tenant_id, customer_id, brand, model, color, imei, serial_number)
+    values (p_tenant, p_customer, trim(p_device ->> 'brand'), trim(p_device ->> 'model'),
+            nullif(trim(p_device ->> 'color'), ''), nullif(regexp_replace(coalesce(p_device ->> 'imei', ''), '\D', '', 'g'), ''),
+            nullif(trim(p_device ->> 'serial_number'), ''))
+    returning id into v_device;
+  elsif not exists (select 1 from public.devices where id = v_device and tenant_id = p_tenant and customer_id = p_customer) then
+    raise exception 'invalid_reference';
+  end if;
+
+  if nullif(p_order ->> 'warranty_policy_id', '') is not null then
+    select * into v_policy from public.warranty_policies where id = (p_order ->> 'warranty_policy_id')::uuid and tenant_id = p_tenant;
+  else
+    select * into v_policy from public.warranty_policies where tenant_id = p_tenant and is_default and is_active;
+  end if;
+
+  v_seq := public.next_counter(p_tenant, 'repair_order');
+  select order_prefix into v_prefix from public.tenants where id = p_tenant;
+
+  insert into public.repair_orders (
+    tenant_id, seq, order_number, customer_id, device_id, contact_phone, intake_condition, accessories, reported_issue,
+    service_type, quoted_price, estimated_delivery_at, technician_id, warranty_policy_id, warranty_days, notes,
+    customer_accepted_at, created_by
+  ) values (
+    p_tenant, v_seq, v_prefix || '-' || lpad(v_seq::text, 6, '0'), p_customer, v_device,
+    coalesce(nullif(trim(p_order ->> 'contact_phone'), ''), (select phone from public.customers where id = p_customer)),
+    nullif(trim(p_order ->> 'intake_condition'), ''), nullif(trim(p_order ->> 'accessories'), ''),
+    trim(p_order ->> 'reported_issue'), nullif(trim(p_order ->> 'service_type'), ''),
+    nullif(p_order ->> 'quoted_price', '')::numeric, nullif(p_order ->> 'estimated_delivery_at', '')::timestamptz,
+    nullif(p_order ->> 'technician_id', '')::uuid, v_policy.id, coalesce(v_policy.days, 0),
+    nullif(trim(p_order ->> 'notes'), ''),
+    case when (p_order ->> 'customer_accepted')::boolean then now() end, auth.uid()
+  ) returning id into v_order;
+
+  insert into public.repair_status_history (tenant_id, repair_order_id, from_status, to_status, note, changed_by)
+  values (p_tenant, v_order, null, 'received', 'Equipo recibido', auth.uid());
+
+  return v_order;
+end;
+$$;
+
+/** Recalcula el costo de materiales de la orden (uso interno). */
+create or replace function public.recalc_parts_cost(p_order uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.repair_orders set parts_cost = coalesce((
+    select sum(round(quantity * unit_cost, 2)) from public.repair_parts where repair_order_id = p_order and reverted_at is null
+  ), 0) where id = p_order;
+$$;
+
+/**
+ * Agrega un repuesto a la orden. Con producto de inventario, descuenta el
+ * stock en la misma transacción (falla si no alcanza). Sin producto, es un
+ * repuesto externo con su costo informado.
+ */
+create or replace function public.add_repair_part(
+  p_order uuid, p_product uuid, p_quantity numeric, p_unit_price numeric default null,
+  p_description text default null, p_unit_cost numeric default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_o public.repair_orders%rowtype;
+  v_p public.products%rowtype;
+  v_part uuid := gen_random_uuid();
+  v_mov uuid;
+begin
+  select * into v_o from public.repair_orders where id = p_order for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_o.tenant_id, 'repairs:write');
+  if v_o.status in ('delivered', 'canceled') then raise exception 'repair_locked'; end if;
+  if p_quantity is null or p_quantity <= 0 then raise exception 'invalid_quantity'; end if;
+
+  if p_product is not null then
+    select * into v_p from public.products where id = p_product and tenant_id = v_o.tenant_id;
+    if not found then raise exception 'invalid_reference'; end if;
+    v_mov := public.apply_stock_movement(p_product, 'repair_use', -p_quantity, null, 'repair_part', v_part,
+                                         'Orden ' || v_o.order_number);
+    insert into public.repair_parts (id, tenant_id, repair_order_id, product_id, description, quantity, unit_cost, unit_price, stock_movement_id, created_by)
+    values (v_part, v_o.tenant_id, p_order, p_product, coalesce(nullif(trim(p_description), ''), v_p.name), p_quantity,
+            v_p.avg_cost, coalesce(p_unit_price, v_p.sale_price), v_mov, auth.uid());
+  else
+    if char_length(trim(coalesce(p_description, ''))) = 0 then raise exception 'description_required'; end if;
+    insert into public.repair_parts (id, tenant_id, repair_order_id, description, quantity, unit_cost, unit_price, created_by)
+    values (v_part, v_o.tenant_id, p_order, trim(p_description), p_quantity, coalesce(p_unit_cost, 0), coalesce(p_unit_price, 0), auth.uid());
+  end if;
+
+  perform public.recalc_parts_cost(p_order);
+  return v_part;
+end;
+$$;
+
+/** Quita un repuesto de la orden y (opcionalmente) devuelve el stock. */
+create or replace function public.remove_repair_part(p_part uuid, p_restock boolean default true)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_part public.repair_parts%rowtype;
+  v_o public.repair_orders%rowtype;
+begin
+  select * into v_part from public.repair_parts where id = p_part for update;
+  if not found then raise exception 'not_found'; end if;
+  select * into v_o from public.repair_orders where id = v_part.repair_order_id for update;
+  perform public.assert_can(v_o.tenant_id, 'repairs:write');
+  if v_o.status in ('delivered', 'canceled') then raise exception 'repair_locked'; end if;
+  if v_part.reverted_at is not null then raise exception 'already_reverted'; end if;
+
+  if v_part.product_id is not null and p_restock then
+    perform public.apply_stock_movement(v_part.product_id, 'repair_return', v_part.quantity, v_part.unit_cost, 'repair_part', v_part.id,
+                                        'Devolución orden ' || v_o.order_number);
+  end if;
+  update public.repair_parts set reverted_at = now(), reverted_by = auth.uid() where id = p_part;
+  perform public.recalc_parts_cost(v_o.id);
+end;
+$$;
+
+/** Transiciones permitidas. Las órdenes entregadas y canceladas son finales. */
+create or replace function public.repair_transition_allowed(p_from text, p_to text)
+returns boolean language sql immutable set search_path = '' as $$
+  select p_from <> p_to
+     and p_from not in ('delivered', 'canceled')
+     and p_to not in ('received', 'canceled')
+     and (p_to <> 'delivered' or p_from = 'ready');
+$$;
+
+/**
+ * Cambia el estado de una orden con historial.
+ *   * 'quote_sent' / 'awaiting_approval' exigen un presupuesto.
+ *   * Salir de 'quote_sent'/'awaiting_approval' hacia trabajo marca el presupuesto como aprobado.
+ *   * 'delivered' exige importe final y saldo cero, salvo autorización explícita
+ *     de alguien con 'repairs:deliver_with_debt' (queda registrada). Crea la garantía.
+ *   * Para cancelar se usa cancel_repair_order().
+ */
+create or replace function public.change_repair_status(p_order uuid, p_status text, p_note text default null, p_allow_debt boolean default false)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_o public.repair_orders%rowtype;
+  v_balance numeric;
+  v_policy public.warranty_policies%rowtype;
+begin
+  select * into v_o from public.repair_orders where id = p_order for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_o.tenant_id, 'repairs:write');
+  if p_status = 'canceled' then raise exception 'use_cancel'; end if;
+  if not public.repair_transition_allowed(v_o.status, p_status) then raise exception 'invalid_transition'; end if;
+
+  if p_status in ('quote_sent', 'awaiting_approval') and v_o.quoted_price is null then
+    raise exception 'quote_required';
+  end if;
+
+  if p_status = 'delivered' then
+    if v_o.final_price is null then raise exception 'final_price_required'; end if;
+    v_balance := v_o.final_price - v_o.amount_paid;
+    if v_balance > 0 then
+      if not p_allow_debt then raise exception 'delivery_requires_payment'; end if;
+      if not public.has_permission(v_o.tenant_id, 'repairs:deliver_with_debt') then raise exception 'debt_not_authorized'; end if;
+    end if;
+    update public.repair_orders set status = 'delivered', delivered_at = now(),
+      delivered_with_debt_by = case when v_balance > 0 then auth.uid() end
+    where id = p_order;
+
+    if v_o.warranty_days > 0 then
+      select * into v_policy from public.warranty_policies where id = v_o.warranty_policy_id;
+      insert into public.warranties (tenant_id, repair_order_id, policy_id, service_type, starts_at, ends_at, conditions)
+      values (v_o.tenant_id, p_order, v_policy.id, coalesce(v_o.service_type, v_policy.service_type), now(),
+              now() + make_interval(days => v_o.warranty_days), v_policy.conditions)
+      on conflict (repair_order_id) do nothing;
+    end if;
+  else
+    update public.repair_orders set status = p_status,
+      quote_approved_at = case
+        when v_o.status in ('quote_sent', 'awaiting_approval') and p_status in ('awaiting_parts', 'repairing', 'testing', 'ready')
+        then coalesce(quote_approved_at, now()) else quote_approved_at end
+    where id = p_order;
+  end if;
+
+  insert into public.repair_status_history (tenant_id, repair_order_id, from_status, to_status, note, changed_by)
+  values (v_o.tenant_id, p_order, v_o.status, p_status,
+          coalesce(left(nullif(trim(p_note), ''), 500), case when p_status = 'delivered' and v_balance > 0 then 'Entregado con saldo pendiente autorizado' end),
+          auth.uid());
+end;
+$$;
+
+/** Cancela la orden. Con p_restock devuelve al inventario los repuestos usados. */
+create or replace function public.cancel_repair_order(p_order uuid, p_reason text, p_restock boolean default true)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_o public.repair_orders%rowtype;
+  v_part public.repair_parts%rowtype;
+begin
+  select * into v_o from public.repair_orders where id = p_order for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_o.tenant_id, 'repairs:write');
+  if v_o.status in ('delivered', 'canceled') then raise exception 'invalid_transition'; end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then raise exception 'reason_required'; end if;
+
+  for v_part in select * from public.repair_parts where repair_order_id = p_order and reverted_at is null for update loop
+    if p_restock and v_part.product_id is not null then
+      perform public.apply_stock_movement(v_part.product_id, 'repair_return', v_part.quantity, v_part.unit_cost, 'repair_part', v_part.id,
+                                          'Cancelación orden ' || v_o.order_number);
+      update public.repair_parts set reverted_at = now(), reverted_by = auth.uid() where id = v_part.id;
+    end if;
+  end loop;
+  perform public.recalc_parts_cost(p_order);
+
+  update public.repair_orders set status = 'canceled', canceled_reason = left(trim(p_reason), 500) where id = p_order;
+  insert into public.repair_status_history (tenant_id, repair_order_id, from_status, to_status, note, changed_by)
+  values (v_o.tenant_id, p_order, v_o.status, 'canceled', left(trim(p_reason), 500), auth.uid());
+end;
+$$;
+
+/**
+ * Eliminación controlada: solo órdenes sin pagos ni repuestos de inventario
+ * activos, con permiso 'repairs:delete' y motivo. Queda en la auditoría con
+ * la copia completa de la orden.
+ */
+create or replace function public.delete_repair_order(p_order uuid, p_reason text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_o public.repair_orders%rowtype;
+begin
+  select * into v_o from public.repair_orders where id = p_order for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_o.tenant_id, 'repairs:delete');
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then raise exception 'reason_required'; end if;
+  if v_o.amount_paid > 0 then raise exception 'repair_has_payments'; end if;
+  if exists (select 1 from public.repair_parts where repair_order_id = p_order and product_id is not null and reverted_at is null) then
+    raise exception 'repair_has_parts';
+  end if;
+  insert into public.audit_logs (tenant_id, actor_id, action, entity, entity_id, old_data, metadata)
+  values (v_o.tenant_id, auth.uid(), 'delete', 'repair_orders', p_order::text, to_jsonb(v_o), jsonb_build_object('reason', left(p_reason, 300)));
+  delete from public.repair_orders where id = p_order;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Datos por defecto de cada negocio nuevo
+-- ---------------------------------------------------------------------------
+create or replace function public.seed_operations_defaults()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.categories (tenant_id, name, sort_order)
+  select new.id, n, o from unnest(array['Pantallas', 'Baterías', 'Módulos', 'Flex', 'Conectores', 'Cámaras', 'Parlantes',
+                                        'Micrófonos', 'Herramientas', 'Accesorios', 'Otros']) with ordinality as t(n, o);
+  insert into public.warranty_policies (tenant_id, name, days, conditions, is_default)
+  values (new.id, 'Garantía estándar', 30,
+          'Cubre únicamente la reparación realizada y los repuestos colocados. No cubre golpes, humedad, pantallas o equipos dañados por mal uso, ni intervenciones de terceros. Revisá y adaptá estas condiciones a tu negocio y a la normativa vigente.',
+          true);
+  return new;
+end;
+$$;
+create trigger tenants_seed_operations after insert on public.tenants
+  for each row execute function public.seed_operations_defaults();
+
+-- ---------------------------------------------------------------------------
+-- Auditoría
+-- ---------------------------------------------------------------------------
+create trigger customers_audit after insert or update or delete on public.customers for each row execute function public.audit_row();
+create trigger devices_audit after update or delete on public.devices for each row execute function public.audit_row();
+create trigger repair_orders_audit after insert or update on public.repair_orders for each row execute function public.audit_row();
+create trigger repair_parts_audit after insert or update on public.repair_parts for each row execute function public.audit_row();
+create trigger products_audit after insert or update or delete on public.products for each row execute function public.audit_row();
+create trigger warranty_policies_audit after insert or update or delete on public.warranty_policies for each row execute function public.audit_row();
+create trigger warranties_audit after insert or update on public.warranties for each row execute function public.audit_row();
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+alter table public.customers enable row level security;
+alter table public.devices enable row level security;
+alter table public.categories enable row level security;
+alter table public.suppliers enable row level security;
+alter table public.products enable row level security;
+alter table public.stock_movements enable row level security;
+alter table public.purchases enable row level security;
+alter table public.purchase_items enable row level security;
+alter table public.warranty_policies enable row level security;
+alter table public.repair_orders enable row level security;
+alter table public.repair_status_history enable row level security;
+alter table public.repair_photos enable row level security;
+alter table public.repair_parts enable row level security;
+alter table public.warranties enable row level security;
+alter table public.warranty_claims enable row level security;
+
+-- Clientes: leer con customers:read; quien gestiona reparaciones también los ve (para elegir el cliente).
+create policy customers_select on public.customers for select to authenticated
+  using (tenant_id in (select public.my_tenants('customers:read')));
+create policy customers_insert on public.customers for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('customers:write')));
+create policy customers_update on public.customers for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('customers:write')))
+  with check (tenant_id in (select public.my_writable_tenants('customers:write')));
+create policy customers_delete on public.customers for delete to authenticated
+  using (tenant_id in (select public.my_writable_tenants('customers:delete')));
+
+create policy devices_select on public.devices for select to authenticated
+  using (tenant_id in (select public.my_tenants('repairs:read')) or tenant_id in (select public.my_tenants('customers:read')));
+create policy devices_insert on public.devices for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('repairs:write')));
+create policy devices_update on public.devices for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('repairs:write')))
+  with check (tenant_id in (select public.my_writable_tenants('repairs:write')));
+
+create policy categories_select on public.categories for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+create policy categories_write on public.categories for all to authenticated
+  using (tenant_id in (select public.my_writable_tenants('inventory:write')))
+  with check (tenant_id in (select public.my_writable_tenants('inventory:write')));
+
+create policy suppliers_select on public.suppliers for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+create policy suppliers_write on public.suppliers for all to authenticated
+  using (tenant_id in (select public.my_writable_tenants('inventory:write')))
+  with check (tenant_id in (select public.my_writable_tenants('inventory:write')));
+
+create policy products_select on public.products for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+create policy products_insert on public.products for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('inventory:write')));
+create policy products_update on public.products for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('inventory:write')))
+  with check (tenant_id in (select public.my_writable_tenants('inventory:write')));
+
+create policy stock_movements_select on public.stock_movements for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+
+create policy purchases_select on public.purchases for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+create policy purchase_items_select on public.purchase_items for select to authenticated
+  using (tenant_id in (select public.my_tenants('inventory:read')));
+
+create policy warranty_policies_select on public.warranty_policies for select to authenticated
+  using (tenant_id in (select public.my_tenants('warranties:read')) or tenant_id in (select public.my_tenants('repairs:read')));
+create policy warranty_policies_write on public.warranty_policies for all to authenticated
+  using (tenant_id in (select public.my_writable_tenants('settings:manage')))
+  with check (tenant_id in (select public.my_writable_tenants('settings:manage')));
+
+create policy repair_orders_select on public.repair_orders for select to authenticated
+  using (tenant_id in (select public.my_tenants('repairs:read')));
+create policy repair_orders_update on public.repair_orders for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('repairs:write')))
+  with check (tenant_id in (select public.my_writable_tenants('repairs:write')));
+
+create policy repair_status_history_select on public.repair_status_history for select to authenticated
+  using (tenant_id in (select public.my_tenants('repairs:read')));
+
+create policy repair_photos_select on public.repair_photos for select to authenticated
+  using (tenant_id in (select public.my_tenants('repairs:read')));
+create policy repair_photos_insert on public.repair_photos for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('repairs:write'))
+              and exists (select 1 from public.repair_orders o where o.id = repair_order_id and o.tenant_id = repair_photos.tenant_id));
+create policy repair_photos_delete on public.repair_photos for delete to authenticated
+  using (tenant_id in (select public.my_writable_tenants('repairs:write')));
+
+create policy repair_parts_select on public.repair_parts for select to authenticated
+  using (tenant_id in (select public.my_tenants('repairs:read')));
+
+create policy warranties_select on public.warranties for select to authenticated
+  using (tenant_id in (select public.my_tenants('warranties:read')));
+create policy warranties_update on public.warranties for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('warranties:write')))
+  with check (tenant_id in (select public.my_writable_tenants('warranties:write')));
+
+create policy warranty_claims_select on public.warranty_claims for select to authenticated
+  using (tenant_id in (select public.my_tenants('warranties:read')));
+create policy warranty_claims_insert on public.warranty_claims for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('warranties:write')));
+create policy warranty_claims_update on public.warranty_claims for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('warranties:write')))
+  with check (tenant_id in (select public.my_writable_tenants('warranties:write')));
+
+-- ---------------------------------------------------------------------------
+-- Privilegios
+-- ---------------------------------------------------------------------------
+revoke all on table public.customers, public.devices, public.categories, public.suppliers, public.products,
+  public.stock_movements, public.purchases, public.purchase_items, public.warranty_policies, public.repair_orders,
+  public.repair_status_history, public.repair_photos, public.repair_parts, public.warranties, public.warranty_claims
+from anon, authenticated;
+
+grant select, delete on public.customers to authenticated;
+grant insert (tenant_id, full_name, phone, email, document_id, notes, tags, segment, contact_preference, marketing_consent, referred_by)
+  on public.customers to authenticated;
+grant update (full_name, phone, email, document_id, notes, tags, segment, contact_preference, marketing_consent, referred_by, archived_at)
+  on public.customers to authenticated;
+
+grant select on public.devices to authenticated;
+grant insert (tenant_id, customer_id, brand, model, color, imei, serial_number, notes) on public.devices to authenticated;
+grant update (brand, model, color, imei, serial_number, notes) on public.devices to authenticated;
+
+grant select, insert, update, delete on public.categories, public.suppliers to authenticated;
+
+grant select on public.products to authenticated;
+grant insert (tenant_id, sku, name, category_id, compatible_brand, compatible_model, supplier_id, purchase_price, sale_price, stock, min_stock, location, is_active)
+  on public.products to authenticated;
+grant update (sku, name, category_id, compatible_brand, compatible_model, supplier_id, sale_price, min_stock, location, is_active)
+  on public.products to authenticated;
+
+grant select on public.stock_movements, public.purchases, public.purchase_items to authenticated;
+grant select, insert, update, delete on public.warranty_policies to authenticated;
+
+grant select on public.repair_orders to authenticated;
+grant update (contact_phone, intake_condition, accessories, reported_issue, diagnosis, work_performed, service_type, labor_cost,
+              quoted_price, final_price, technician_id, estimated_delivery_at, warranty_policy_id, warranty_days, notes, customer_accepted_at)
+  on public.repair_orders to authenticated;
+
+grant select on public.repair_status_history, public.repair_parts to authenticated;
+grant select, delete on public.repair_photos to authenticated;
+grant insert (tenant_id, repair_order_id, storage_path, kind, caption, size_bytes) on public.repair_photos to authenticated;
+
+grant select on public.warranties to authenticated;
+grant update (status, voided_reason, conditions) on public.warranties to authenticated;
+grant select on public.warranty_claims to authenticated;
+grant insert (tenant_id, warranty_id, reported_at, description) on public.warranty_claims to authenticated;
+grant update (status, resolution, new_repair_order_id) on public.warranty_claims to authenticated;
+
+revoke all on function
+  public.normalize_phone(text), public.search_text(text), public.customers_before_write(),
+  public.find_customer_duplicates(uuid, text, text, text, uuid), public.devices_before_write(), public.products_before_write(),
+  public.apply_stock_movement(uuid, text, numeric, numeric, text, uuid, text), public.products_initial_stock(),
+  public.adjust_stock(uuid, numeric, text, numeric), public.repair_total(public.repair_orders), public.repair_orders_before_write(),
+  public.warranty_claims_before_write(), public.warranty_claims_after_insert(),
+  public.create_repair_order(uuid, uuid, uuid, jsonb, jsonb), public.recalc_parts_cost(uuid),
+  public.add_repair_part(uuid, uuid, numeric, numeric, text, numeric), public.remove_repair_part(uuid, boolean),
+  public.repair_transition_allowed(text, text), public.change_repair_status(uuid, text, text, boolean),
+  public.cancel_repair_order(uuid, text, boolean), public.delete_repair_order(uuid, text), public.seed_operations_defaults()
+from public, anon, authenticated;
+
+grant execute on function
+  public.normalize_phone(text), public.search_text(text), public.find_customer_duplicates(uuid, text, text, text, uuid),
+  public.adjust_stock(uuid, numeric, text, numeric), public.repair_total(public.repair_orders),
+  public.create_repair_order(uuid, uuid, uuid, jsonb, jsonb), public.add_repair_part(uuid, uuid, numeric, numeric, text, numeric),
+  public.remove_repair_part(uuid, boolean), public.repair_transition_allowed(text, text),
+  public.change_repair_status(uuid, text, text, boolean), public.cancel_repair_order(uuid, text, boolean),
+  public.delete_repair_order(uuid, text)
+to authenticated;
+
+-- ═══ 20261215000003_finance.sql ═══
+-- =============================================================================
+-- NEXUS REPAIR 2.0 — 0003 Finanzas
+-- Métodos de pago, cajas, pagos (parciales), egresos, ventas de mostrador,
+-- compras a proveedores y el libro unificado financial_transactions (vista).
+--
+-- Conceptos (ver docs/ARQUITECTURA.md §4)
+--   * Cobrado: pagos no anulados. Un pago parcial NO es facturación nueva:
+--     la orden factura una sola vez (su importe final, al entregarse).
+--   * repair_orders.amount_paid se mantiene por trigger y no es editable.
+--   * Ningún pago ni egreso se borra: se anula con motivo.
+-- =============================================================================
+
+create table public.payment_methods (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  kind        text not null check (kind in ('cash', 'transfer', 'mercadopago', 'card', 'other')),
+  name        text not null check (char_length(name) between 2 and 40),
+  is_active   boolean not null default true,
+  sort_order  integer not null default 0,
+  created_at  timestamptz not null default now(),
+  unique (tenant_id, name)
+);
+
+-- ---------------------------------------------------------------------------
+-- Cajas (una abierta por negocio)
+-- ---------------------------------------------------------------------------
+create table public.cash_registers (
+  id               uuid primary key default gen_random_uuid(),
+  tenant_id        uuid not null references public.tenants (id) on delete cascade,
+  opened_at        timestamptz not null default now(),
+  opened_by        uuid references auth.users (id) on delete set null,
+  opening_amount   numeric(12, 2) not null default 0 check (opening_amount >= 0),
+  closed_at        timestamptz,
+  closed_by        uuid references auth.users (id) on delete set null,
+  expected_amount  numeric(12, 2),
+  counted_amount   numeric(12, 2) check (counted_amount >= 0),
+  difference       numeric(12, 2),
+  notes            text check (char_length(notes) <= 1000)
+);
+create unique index cash_registers_one_open on public.cash_registers (tenant_id) where closed_at is null;
+create index cash_registers_tenant_idx on public.cash_registers (tenant_id, opened_at desc);
+
+-- ---------------------------------------------------------------------------
+-- Ventas de mostrador
+-- ---------------------------------------------------------------------------
+create table public.sales (
+  id           uuid primary key default gen_random_uuid(),
+  tenant_id    uuid not null references public.tenants (id) on delete cascade,
+  number       text not null,
+  customer_id  uuid references public.customers (id) on delete set null,
+  sold_at      timestamptz not null default now(),
+  total        numeric(12, 2) not null check (total >= 0),
+  cost_total   numeric(12, 2) not null default 0 check (cost_total >= 0),
+  status       text not null default 'completed' check (status in ('completed', 'voided')),
+  voided_at    timestamptz,
+  void_reason  text check (char_length(void_reason) <= 300),
+  notes        text check (char_length(notes) <= 1000),
+  created_by   uuid references auth.users (id) on delete set null,
+  created_at   timestamptz not null default now(),
+  unique (tenant_id, number)
+);
+create index sales_tenant_idx on public.sales (tenant_id, sold_at desc);
+
+create table public.sale_items (
+  id           uuid primary key default gen_random_uuid(),
+  tenant_id    uuid not null references public.tenants (id) on delete cascade,
+  sale_id      uuid not null references public.sales (id) on delete cascade,
+  product_id   uuid references public.products (id) on delete restrict,
+  description  text not null check (char_length(description) between 1 and 160),
+  quantity     numeric(12, 2) not null check (quantity > 0),
+  unit_price   numeric(12, 2) not null check (unit_price >= 0),
+  unit_cost    numeric(12, 2) not null default 0 check (unit_cost >= 0)
+);
+create index sale_items_sale_idx on public.sale_items (sale_id);
+
+-- ---------------------------------------------------------------------------
+-- Pagos recibidos (dinero que entra)
+-- ---------------------------------------------------------------------------
+create table public.payments (
+  id                uuid primary key default gen_random_uuid(),
+  tenant_id         uuid not null references public.tenants (id) on delete cascade,
+  repair_order_id   uuid references public.repair_orders (id) on delete restrict,
+  sale_id           uuid references public.sales (id) on delete restrict,
+  customer_id       uuid references public.customers (id) on delete set null,
+  amount            numeric(12, 2) not null check (amount > 0),
+  method_id         uuid not null references public.payment_methods (id),
+  paid_at           timestamptz not null default now(),
+  cash_register_id  uuid references public.cash_registers (id) on delete set null,
+  reference         text check (char_length(reference) <= 80),
+  notes             text check (char_length(notes) <= 500),
+  idempotency_key   text check (char_length(idempotency_key) <= 80),
+  voided_at         timestamptz,
+  voided_by         uuid references auth.users (id) on delete set null,
+  void_reason       text check (char_length(void_reason) <= 300),
+  created_by        uuid references auth.users (id) on delete set null,
+  created_at        timestamptz not null default now(),
+  check (num_nonnulls(repair_order_id, sale_id) <= 1)
+);
+create index payments_tenant_idx on public.payments (tenant_id, paid_at desc);
+create index payments_order_idx on public.payments (repair_order_id) where repair_order_id is not null;
+create index payments_customer_idx on public.payments (tenant_id, customer_id);
+create unique index payments_idempotency on public.payments (tenant_id, idempotency_key) where idempotency_key is not null;
+
+-- ---------------------------------------------------------------------------
+-- Egresos (dinero que sale). scope = personal no afecta la ganancia del negocio.
+-- ---------------------------------------------------------------------------
+create table public.expenses (
+  id                uuid primary key default gen_random_uuid(),
+  tenant_id         uuid not null references public.tenants (id) on delete cascade,
+  category          text not null check (category in ('parts_purchase', 'rent', 'utilities', 'salaries', 'taxes', 'tools',
+                                                       'marketing', 'software', 'transport', 'withdrawal', 'other')),
+  scope             text not null default 'business' check (scope in ('business', 'personal')),
+  description       text not null check (char_length(description) between 2 and 200),
+  amount            numeric(12, 2) not null check (amount > 0),
+  spent_at          timestamptz not null default now(),
+  method_id         uuid not null references public.payment_methods (id),
+  cash_register_id  uuid references public.cash_registers (id) on delete set null,
+  supplier_id       uuid references public.suppliers (id) on delete set null,
+  purchase_id       uuid references public.purchases (id) on delete set null,
+  voided_at         timestamptz,
+  voided_by         uuid references auth.users (id) on delete set null,
+  void_reason       text check (char_length(void_reason) <= 300),
+  created_by        uuid references auth.users (id) on delete set null,
+  created_at        timestamptz not null default now()
+);
+create index expenses_tenant_idx on public.expenses (tenant_id, spent_at desc);
+
+/** Valida referencias del mismo tenant, asocia la caja abierta si el medio es efectivo. */
+create or replace function public.expenses_before_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.tenant_id <> old.tenant_id then raise exception 'tenant_immutable'; end if;
+    if old.voided_at is not null then raise exception 'record_voided'; end if;
+    if new.voided_at is not null then
+      new.voided_by := auth.uid();
+      if char_length(trim(coalesce(new.void_reason, ''))) < 3 then raise exception 'reason_required'; end if;
+    end if;
+    return new;
+  end if;
+  if not exists (select 1 from public.payment_methods m where m.id = new.method_id and m.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  if new.supplier_id is not null and not exists (select 1 from public.suppliers s where s.id = new.supplier_id and s.tenant_id = new.tenant_id) then
+    raise exception 'invalid_reference';
+  end if;
+  new.created_by := coalesce(new.created_by, auth.uid());
+  new.voided_at := null;
+  if (select kind from public.payment_methods where id = new.method_id) = 'cash' then
+    new.cash_register_id := (select id from public.cash_registers where tenant_id = new.tenant_id and closed_at is null);
+  else
+    new.cash_register_id := null;
+  end if;
+  return new;
+end;
+$$;
+create trigger expenses_before_write before insert or update on public.expenses
+  for each row execute function public.expenses_before_write();
+
+-- ---------------------------------------------------------------------------
+-- Saldo pagado de la orden (derivado, no editable)
+-- ---------------------------------------------------------------------------
+create or replace function public.sync_repair_amount_paid()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_order uuid := coalesce(new.repair_order_id, old.repair_order_id);
+begin
+  if v_order is not null then
+    update public.repair_orders set amount_paid = coalesce((
+      select sum(amount) from public.payments where repair_order_id = v_order and voided_at is null
+    ), 0) where id = v_order;
+  end if;
+  return null;
+end;
+$$;
+create trigger payments_sync_amount_paid after insert or update of voided_at on public.payments
+  for each row execute function public.sync_repair_amount_paid();
+
+-- ---------------------------------------------------------------------------
+-- Funciones transaccionales
+-- ---------------------------------------------------------------------------
+
+/**
+ * Registra un pago (total o parcial) de una orden. No permite cobrar más que
+ * el saldo cuando la orden ya tiene importe. Idempotente con p_idempotency_key
+ * (reintentos de red no duplican el cobro).
+ */
+create or replace function public.register_payment(
+  p_order uuid, p_amount numeric, p_method uuid, p_reference text default null, p_notes text default null,
+  p_idempotency_key text default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_o public.repair_orders%rowtype;
+  v_id uuid;
+  v_total numeric;
+  v_kind text;
+begin
+  select * into v_o from public.repair_orders where id = p_order for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_o.tenant_id, 'payments:register');
+
+  if p_idempotency_key is not null then
+    select id into v_id from public.payments where tenant_id = v_o.tenant_id and idempotency_key = p_idempotency_key;
+    if v_id is not null then return v_id; end if;
+  end if;
+
+  if v_o.status = 'canceled' then raise exception 'repair_canceled'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'invalid_amount'; end if;
+  select kind into v_kind from public.payment_methods where id = p_method and tenant_id = v_o.tenant_id and is_active;
+  if v_kind is null then raise exception 'invalid_reference'; end if;
+
+  v_total := public.repair_total(v_o);
+  if v_total > 0 and v_o.amount_paid + p_amount > v_total then raise exception 'payment_exceeds_balance'; end if;
+
+  insert into public.payments (tenant_id, repair_order_id, customer_id, amount, method_id, cash_register_id, reference, notes, idempotency_key, created_by)
+  values (v_o.tenant_id, p_order, v_o.customer_id, round(p_amount, 2), p_method,
+          case when v_kind = 'cash' then (select id from public.cash_registers where tenant_id = v_o.tenant_id and closed_at is null) end,
+          nullif(trim(p_reference), ''), nullif(trim(p_notes), ''), p_idempotency_key, auth.uid())
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+create or replace function public.void_payment(p_payment uuid, p_reason text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_p public.payments%rowtype;
+begin
+  select * into v_p from public.payments where id = p_payment for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_p.tenant_id, 'payments:void');
+  if v_p.voided_at is not null then raise exception 'record_voided'; end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then raise exception 'reason_required'; end if;
+  if v_p.sale_id is not null then raise exception 'void_sale_instead'; end if;
+  if v_p.cash_register_id is not null and exists (select 1 from public.cash_registers where id = v_p.cash_register_id and closed_at is not null) then
+    raise exception 'cash_register_closed';
+  end if;
+  update public.payments set voided_at = now(), voided_by = auth.uid(), void_reason = left(trim(p_reason), 300) where id = p_payment;
+end;
+$$;
+
+/**
+ * Venta de mostrador: descuenta stock, registra la venta y su pago en una
+ * sola transacción.
+ * p_items: [{product_id?, description?, quantity, unit_price}]
+ */
+create or replace function public.create_sale(p_tenant uuid, p_customer uuid, p_items jsonb, p_method uuid, p_notes text default null, p_idempotency_key text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_sale uuid := gen_random_uuid();
+  v_item jsonb;
+  v_p public.products%rowtype;
+  v_qty numeric;
+  v_price numeric;
+  v_total numeric := 0;
+  v_cost numeric := 0;
+  v_kind text;
+  v_existing uuid;
+begin
+  perform public.assert_can(p_tenant, 'payments:register');
+  if p_idempotency_key is not null then
+    select sale_id into v_existing from public.payments where tenant_id = p_tenant and idempotency_key = p_idempotency_key;
+    if v_existing is not null then return v_existing; end if;
+  end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'items_required'; end if;
+  if p_customer is not null and not exists (select 1 from public.customers where id = p_customer and tenant_id = p_tenant) then
+    raise exception 'invalid_reference';
+  end if;
+  select kind into v_kind from public.payment_methods where id = p_method and tenant_id = p_tenant and is_active;
+  if v_kind is null then raise exception 'invalid_reference'; end if;
+
+  insert into public.sales (id, tenant_id, number, customer_id, total, notes, created_by)
+  values (v_sale, p_tenant, 'V-' || lpad(public.next_counter(p_tenant, 'sale')::text, 6, '0'), p_customer, 0, nullif(trim(p_notes), ''), auth.uid());
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'quantity')::numeric;
+    v_price := (v_item ->> 'unit_price')::numeric;
+    if v_qty is null or v_qty <= 0 or v_price is null or v_price < 0 then raise exception 'invalid_quantity'; end if;
+    if nullif(v_item ->> 'product_id', '') is not null then
+      select * into v_p from public.products where id = (v_item ->> 'product_id')::uuid and tenant_id = p_tenant;
+      if not found then raise exception 'invalid_reference'; end if;
+      perform public.apply_stock_movement(v_p.id, 'sale', -v_qty, null, 'sale', v_sale, 'Venta');
+      insert into public.sale_items (tenant_id, sale_id, product_id, description, quantity, unit_price, unit_cost)
+      values (p_tenant, v_sale, v_p.id, v_p.name, v_qty, v_price, v_p.avg_cost);
+      v_cost := v_cost + round(v_qty * v_p.avg_cost, 2);
+    else
+      if char_length(trim(coalesce(v_item ->> 'description', ''))) = 0 then raise exception 'description_required'; end if;
+      insert into public.sale_items (tenant_id, sale_id, description, quantity, unit_price)
+      values (p_tenant, v_sale, left(trim(v_item ->> 'description'), 160), v_qty, v_price);
+    end if;
+    v_total := v_total + round(v_qty * v_price, 2);
+  end loop;
+
+  update public.sales set total = v_total, cost_total = v_cost where id = v_sale;
+  if v_total > 0 then
+    insert into public.payments (tenant_id, sale_id, customer_id, amount, method_id, cash_register_id, idempotency_key, created_by)
+    values (p_tenant, v_sale, p_customer, v_total, p_method,
+            case when v_kind = 'cash' then (select id from public.cash_registers where tenant_id = p_tenant and closed_at is null) end,
+            p_idempotency_key, auth.uid());
+  end if;
+  return v_sale;
+end;
+$$;
+
+/** Anula una venta: devuelve el stock y anula su pago. */
+create or replace function public.void_sale(p_sale uuid, p_reason text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_s public.sales%rowtype;
+  v_item public.sale_items%rowtype;
+begin
+  select * into v_s from public.sales where id = p_sale for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_s.tenant_id, 'payments:void');
+  if v_s.status = 'voided' then raise exception 'record_voided'; end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then raise exception 'reason_required'; end if;
+  for v_item in select * from public.sale_items where sale_id = p_sale and product_id is not null loop
+    perform public.apply_stock_movement(v_item.product_id, 'sale_return', v_item.quantity, v_item.unit_cost, 'sale', p_sale, 'Anulación ' || v_s.number);
+  end loop;
+  update public.payments set voided_at = now(), voided_by = auth.uid(), void_reason = left(trim(p_reason), 300)
+  where sale_id = p_sale and voided_at is null;
+  update public.sales set status = 'voided', voided_at = now(), void_reason = left(trim(p_reason), 300) where id = p_sale;
+end;
+$$;
+
+/**
+ * Compra a proveedor: ingresa stock, recalcula costo promedio y, si se pagó,
+ * registra el egreso. p_items: [{product_id, quantity, unit_cost}]
+ */
+create or replace function public.register_purchase(
+  p_tenant uuid, p_supplier uuid, p_items jsonb, p_purchased_at date default current_date,
+  p_invoice_ref text default null, p_notes text default null, p_paid_method uuid default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_purchase uuid := gen_random_uuid();
+  v_item jsonb;
+  v_qty numeric;
+  v_cost numeric;
+  v_total numeric := 0;
+  v_number text;
+begin
+  perform public.assert_can(p_tenant, 'inventory:write');
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'items_required'; end if;
+  if p_supplier is not null and not exists (select 1 from public.suppliers where id = p_supplier and tenant_id = p_tenant) then
+    raise exception 'invalid_reference';
+  end if;
+  if p_paid_method is not null then
+    perform public.assert_can(p_tenant, 'expenses:write');
+  end if;
+
+  v_number := 'C-' || lpad(public.next_counter(p_tenant, 'purchase')::text, 6, '0');
+  insert into public.purchases (id, tenant_id, number, supplier_id, purchased_at, invoice_ref, notes, created_by)
+  values (v_purchase, p_tenant, v_number, p_supplier, coalesce(p_purchased_at, current_date),
+          nullif(trim(p_invoice_ref), ''), nullif(trim(p_notes), ''), auth.uid());
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'quantity')::numeric;
+    v_cost := (v_item ->> 'unit_cost')::numeric;
+    if v_qty is null or v_qty <= 0 or v_cost is null or v_cost < 0 then raise exception 'invalid_quantity'; end if;
+    if not exists (select 1 from public.products where id = (v_item ->> 'product_id')::uuid and tenant_id = p_tenant) then
+      raise exception 'invalid_reference';
+    end if;
+    insert into public.purchase_items (tenant_id, purchase_id, product_id, quantity, unit_cost)
+    values (p_tenant, v_purchase, (v_item ->> 'product_id')::uuid, v_qty, v_cost);
+    perform public.apply_stock_movement((v_item ->> 'product_id')::uuid, 'purchase', v_qty, v_cost, 'purchase', v_purchase, v_number);
+    v_total := v_total + round(v_qty * v_cost, 2);
+  end loop;
+  update public.purchases set total = v_total where id = v_purchase;
+
+  if p_paid_method is not null and v_total > 0 then
+    insert into public.expenses (tenant_id, category, description, amount, method_id, supplier_id, purchase_id)
+    values (p_tenant, 'parts_purchase', 'Compra ' || v_number, v_total, p_paid_method, p_supplier, v_purchase);
+  end if;
+  return v_purchase;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Caja
+-- ---------------------------------------------------------------------------
+create or replace function public.open_cash_register(p_tenant uuid, p_opening_amount numeric)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  perform public.assert_can(p_tenant, 'cash:operate');
+  if p_opening_amount is null or p_opening_amount < 0 then raise exception 'invalid_amount'; end if;
+  if exists (select 1 from public.cash_registers where tenant_id = p_tenant and closed_at is null) then
+    raise exception 'cash_register_already_open';
+  end if;
+  insert into public.cash_registers (tenant_id, opened_by, opening_amount) values (p_tenant, auth.uid(), round(p_opening_amount, 2))
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+/** Efectivo esperado: apertura + cobros en efectivo − egresos en efectivo (no anulados). */
+create or replace function public.cash_register_expected(p_register uuid)
+returns numeric language sql stable security definer set search_path = '' as $$
+  select r.opening_amount
+    + coalesce((select sum(amount) from public.payments where cash_register_id = r.id and voided_at is null), 0)
+    - coalesce((select sum(amount) from public.expenses where cash_register_id = r.id and voided_at is null), 0)
+  from public.cash_registers r where r.id = p_register
+    and r.tenant_id in (select public.my_tenants('cash:operate') union select public.my_tenants('finance:read'));
+$$;
+
+create or replace function public.close_cash_register(p_register uuid, p_counted numeric, p_notes text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_r public.cash_registers%rowtype;
+  v_expected numeric;
+begin
+  select * into v_r from public.cash_registers where id = p_register for update;
+  if not found then raise exception 'not_found'; end if;
+  perform public.assert_can(v_r.tenant_id, 'cash:operate');
+  if v_r.closed_at is not null then raise exception 'cash_register_closed'; end if;
+  if p_counted is null or p_counted < 0 then raise exception 'invalid_amount'; end if;
+  v_expected := public.cash_register_expected(p_register);
+  update public.cash_registers set closed_at = now(), closed_by = auth.uid(), expected_amount = v_expected,
+    counted_amount = round(p_counted, 2), difference = round(p_counted, 2) - v_expected, notes = nullif(trim(p_notes), '')
+  where id = p_register;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Libro unificado (vista con los permisos de quien consulta)
+-- ---------------------------------------------------------------------------
+create view public.financial_transactions with (security_invoker = true) as
+  select p.id, p.tenant_id, 'income'::text as kind,
+         case when p.sale_id is not null then 'sale' else 'repair' end as category,
+         'business'::text as scope, p.amount, p.paid_at as occurred_at, p.method_id, p.cash_register_id,
+         'payment'::text as source_type, p.id as source_id, coalesce(p.repair_order_id, p.sale_id) as reference_id,
+         p.customer_id, p.reference as description, p.voided_at
+  from public.payments p
+  union all
+  select e.id, e.tenant_id, 'expense', e.category, e.scope, e.amount, e.spent_at, e.method_id, e.cash_register_id,
+         'expense', e.id, e.purchase_id, null, e.description, e.voided_at
+  from public.expenses e;
+
+/**
+ * Resumen financiero de un período [p_from, p_to) para el tenant.
+ * Requiere finance:read. Ver la definición de cada concepto en la cabecera.
+ */
+create or replace function public.finance_summary(p_tenant uuid, p_from timestamptz, p_to timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_repairs_revenue numeric; v_repairs_parts numeric; v_repairs_count integer;
+  v_sales_revenue numeric; v_sales_cost numeric;
+  v_expenses numeric; v_personal numeric; v_collected numeric; v_receivable numeric;
+begin
+  if not public.has_permission(p_tenant, 'finance:read') then raise exception 'forbidden' using errcode = '42501'; end if;
+  if p_to <= p_from or p_to - p_from > interval '3700 days' then raise exception 'invalid_range'; end if;
+
+  select coalesce(sum(final_price), 0), coalesce(sum(parts_cost), 0), count(*) into v_repairs_revenue, v_repairs_parts, v_repairs_count
+  from public.repair_orders where tenant_id = p_tenant and status = 'delivered' and delivered_at >= p_from and delivered_at < p_to;
+
+  select coalesce(sum(total), 0), coalesce(sum(cost_total), 0) into v_sales_revenue, v_sales_cost
+  from public.sales where tenant_id = p_tenant and status = 'completed' and sold_at >= p_from and sold_at < p_to;
+
+  -- Las compras de repuestos son inventario (se reflejan como costo al usarse): no se restan como gasto operativo.
+  select coalesce(sum(amount) filter (where scope = 'business' and category <> 'parts_purchase'), 0),
+         coalesce(sum(amount) filter (where scope = 'personal'), 0)
+  into v_expenses, v_personal
+  from public.expenses where tenant_id = p_tenant and voided_at is null and spent_at >= p_from and spent_at < p_to;
+
+  select coalesce(sum(amount), 0) into v_collected
+  from public.payments where tenant_id = p_tenant and voided_at is null and paid_at >= p_from and paid_at < p_to;
+
+  select coalesce(sum(public.repair_total(o) - o.amount_paid), 0) into v_receivable
+  from public.repair_orders o where o.tenant_id = p_tenant and o.status = 'delivered' and public.repair_total(o) > o.amount_paid;
+
+  return jsonb_build_object(
+    'revenue', v_repairs_revenue + v_sales_revenue,
+    'repairs_revenue', v_repairs_revenue,
+    'repairs_delivered', v_repairs_count,
+    'sales_revenue', v_sales_revenue,
+    'materials_cost', v_repairs_parts + v_sales_cost,
+    'operating_expenses', v_expenses,
+    'personal_expenses', v_personal,
+    'estimated_profit', v_repairs_revenue + v_sales_revenue - v_repairs_parts - v_sales_cost - v_expenses,
+    'collected', v_collected,
+    'receivable', v_receivable
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Datos por defecto
+-- ---------------------------------------------------------------------------
+create or replace function public.seed_finance_defaults()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.payment_methods (tenant_id, kind, name, sort_order) values
+    (new.id, 'cash', 'Efectivo', 1),
+    (new.id, 'transfer', 'Transferencia', 2),
+    (new.id, 'mercadopago', 'Mercado Pago', 3),
+    (new.id, 'card', 'Tarjeta', 4);
+  return new;
+end;
+$$;
+create trigger tenants_seed_finance after insert on public.tenants
+  for each row execute function public.seed_finance_defaults();
+
+-- ---------------------------------------------------------------------------
+-- Auditoría
+-- ---------------------------------------------------------------------------
+create trigger payments_audit after insert or update on public.payments for each row execute function public.audit_row();
+create trigger expenses_audit after insert or update on public.expenses for each row execute function public.audit_row();
+create trigger sales_audit after insert or update on public.sales for each row execute function public.audit_row();
+create trigger cash_registers_audit after insert or update on public.cash_registers for each row execute function public.audit_row();
+create trigger payment_methods_audit after insert or update or delete on public.payment_methods for each row execute function public.audit_row();
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+alter table public.payment_methods enable row level security;
+alter table public.cash_registers enable row level security;
+alter table public.sales enable row level security;
+alter table public.sale_items enable row level security;
+alter table public.payments enable row level security;
+alter table public.expenses enable row level security;
+
+create policy payment_methods_select on public.payment_methods for select to authenticated
+  using (tenant_id in (select public.my_member_tenants()));
+create policy payment_methods_write on public.payment_methods for all to authenticated
+  using (tenant_id in (select public.my_writable_tenants('settings:manage')))
+  with check (tenant_id in (select public.my_writable_tenants('settings:manage')));
+
+create policy cash_registers_select on public.cash_registers for select to authenticated
+  using (tenant_id in (select public.my_tenants('cash:operate')) or tenant_id in (select public.my_tenants('finance:read')));
+
+create policy sales_select on public.sales for select to authenticated
+  using (tenant_id in (select public.my_tenants('payments:register')) or tenant_id in (select public.my_tenants('finance:read')));
+create policy sale_items_select on public.sale_items for select to authenticated
+  using (tenant_id in (select public.my_tenants('payments:register')) or tenant_id in (select public.my_tenants('finance:read')));
+
+create policy payments_select on public.payments for select to authenticated
+  using (tenant_id in (select public.my_tenants('payments:register')) or tenant_id in (select public.my_tenants('finance:read')));
+
+create policy expenses_select on public.expenses for select to authenticated
+  using (tenant_id in (select public.my_tenants('finance:read')) or tenant_id in (select public.my_tenants('expenses:write')));
+create policy expenses_insert on public.expenses for insert to authenticated
+  with check (tenant_id in (select public.my_writable_tenants('expenses:write')));
+-- Solo anular (columnas voided_at / void_reason); finance:read + expenses:write
+create policy expenses_update on public.expenses for update to authenticated
+  using (tenant_id in (select public.my_writable_tenants('expenses:write')))
+  with check (tenant_id in (select public.my_writable_tenants('expenses:write')));
+
+-- ---------------------------------------------------------------------------
+-- Privilegios
+-- ---------------------------------------------------------------------------
+revoke all on table public.payment_methods, public.cash_registers, public.sales, public.sale_items, public.payments, public.expenses
+from anon, authenticated;
+revoke all on public.financial_transactions from anon, authenticated;
+
+grant select on public.payment_methods to authenticated;
+grant insert (tenant_id, kind, name, is_active, sort_order) on public.payment_methods to authenticated;
+grant update (name, is_active, sort_order) on public.payment_methods to authenticated;
+grant select on public.cash_registers, public.sales, public.sale_items, public.payments to authenticated;
+grant select on public.expenses to authenticated;
+grant insert (tenant_id, category, scope, description, amount, spent_at, method_id, supplier_id) on public.expenses to authenticated;
+grant update (voided_at, void_reason) on public.expenses to authenticated;
+grant select on public.financial_transactions to authenticated;
+
+revoke all on function
+  public.expenses_before_write(), public.sync_repair_amount_paid(),
+  public.register_payment(uuid, numeric, uuid, text, text, text), public.void_payment(uuid, text),
+  public.create_sale(uuid, uuid, jsonb, uuid, text, text), public.void_sale(uuid, text),
+  public.register_purchase(uuid, uuid, jsonb, date, text, text, uuid),
+  public.open_cash_register(uuid, numeric), public.cash_register_expected(uuid), public.close_cash_register(uuid, numeric, text),
+  public.finance_summary(uuid, timestamptz, timestamptz), public.seed_finance_defaults()
+from public, anon, authenticated;
+
+grant execute on function
+  public.register_payment(uuid, numeric, uuid, text, text, text), public.void_payment(uuid, text),
+  public.create_sale(uuid, uuid, jsonb, uuid, text, text), public.void_sale(uuid, text),
+  public.register_purchase(uuid, uuid, jsonb, date, text, text, uuid),
+  public.open_cash_register(uuid, numeric), public.cash_register_expected(uuid), public.close_cash_register(uuid, numeric, text),
+  public.finance_summary(uuid, timestamptz, timestamptz)
+to authenticated;
+
+-- ═══ 20261215000004_storage.sql ═══
+-- =============================================================================
+-- NEXUS REPAIR 2.0 — 0004 Storage
+-- Bucket PRIVADO "nexus". Rutas: <tenant_id>/repairs/<order_id>/<archivo>
+-- El primer segmento de la ruta es el tenant: las políticas lo validan contra
+-- los permisos del usuario. Las descargas se hacen con URLs firmadas cortas.
+-- (Se omite en un Postgres sin el esquema storage de Supabase, p. ej. tests.)
+-- =============================================================================
+
+do $migration$
 begin
   if to_regclass('storage.objects') is null then
-    raise notice 'storage.objects no existe: se omiten las políticas de Storage.';
+    raise notice 'storage.objects no existe: se omite la configuración de Storage';
     return;
   end if;
 
   insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-  values ('vetguard', 'vetguard', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+  values ('nexus', 'nexus', false, 8388608, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
   on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
   execute $p$
-    create policy vetguard_files_read on storage.objects for select to authenticated
-      using (bucket_id = 'vetguard' and public.is_org_member(((storage.foldername(name))[1])::uuid))
+    create policy nexus_read on storage.objects for select to authenticated
+    using (bucket_id = 'nexus' and (storage.foldername(name))[1] in (select t::text from public.my_tenants('repairs:read') t))
   $p$;
   execute $p$
-    create policy vetguard_files_insert on storage.objects for insert to authenticated
-      with check (bucket_id = 'vetguard' and public.can_write(((storage.foldername(name))[1])::uuid))
+    create policy nexus_insert on storage.objects for insert to authenticated
+    with check (bucket_id = 'nexus' and (storage.foldername(name))[1] in (select t::text from public.my_writable_tenants('repairs:write') t))
   $p$;
   execute $p$
-    create policy vetguard_files_delete on storage.objects for delete to authenticated
-      using (bucket_id = 'vetguard' and public.can_manage(((storage.foldername(name))[1])::uuid))
+    create policy nexus_delete on storage.objects for delete to authenticated
+    using (bucket_id = 'nexus' and (storage.foldername(name))[1] in (select t::text from public.my_writable_tenants('repairs:write') t))
   $p$;
-end;
-$$;
-
--- ===== supabase/migrations/20261211000007_demo.sql =====
--- =============================================================================
--- VETGUARD — Organización de demostración
--- =============================================================================
--- TODOS LOS DATOS SON FICTICIOS. Nombres, establecimientos, coordenadas,
--- profesionales y matrículas fueron inventados para mostrar el sistema.
--- La organización queda marcada con is_demo = true y la interfaz lo indica.
--- =============================================================================
-
-create or replace function public.create_demo_organization()
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_user uuid := auth.uid();
-  v_org  uuid;
-  v_est  uuid[];
-  v_sp   jsonb := '{}'::jsonb;
-  v_animal uuid;
-  v_animals uuid[] := '{}';
-  v_i    integer;
-  v_kind text;
-  v_species text;
-  v_name text;
-  v_breed text;
-  v_est_id uuid;
-  v_inc  uuid;
-  v_proto uuid;
-  v_names_horse text[] := array['Lucero', 'Tormenta', 'Pampero', 'Canela', 'Moro', 'Brisa', 'Gaucho', 'Estrella'];
-  v_names_cow   text[] := array['Margarita', 'Pinta', 'Rosilla', 'Manchada', 'Clavel', 'Negra', 'Aurora', 'Paloma', 'Tero', 'Colorada', 'Bonita', 'Luna', 'Brava', 'Mora'];
-  v_names_dog   text[] := array['Firulais', 'Tobi', 'Negrita', 'Rocco', 'Lola', 'Pancho'];
-  v_names_cat   text[] := array['Michi', 'Pelusa', 'Simón', 'Nina'];
-  v_names_small text[] := array['Copito', 'Lana', 'Chiva', 'Rulo'];
-begin
-  if v_user is null then
-    raise exception 'not_authenticated' using errcode = '42501';
-  end if;
-  if exists (select 1 from public.organizations o join public.memberships m on m.org_id = o.id
-             where o.is_demo and m.user_id = v_user) then
-    raise exception 'demo_exists' using errcode = 'P0001';
-  end if;
-
-  insert into public.organizations (name, slug, kind, region, is_demo, created_by)
-  values ('Demostración VETGUARD (ficticia)', 'demo-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 10),
-          'Dependencia sanitaria', 'Región ficticia de demostración', true, v_user)
-  returning id into v_org;
-  insert into public.memberships (org_id, user_id, role) values (v_org, v_user, 'admin');
-  perform public.seed_species(v_org);
-  perform public.seed_alert_rules(v_org);
-
-  select jsonb_object_agg(code, id) into v_sp from public.species where org_id = v_org;
-
-  -- Establecimientos ficticios
-  with ins as (
-    insert into public.establishments (org_id, name, kind, address, locality, zone, latitude, longitude, responsible_name, registry_number, notes)
-    values
-      (v_org, 'Estancia La Ficticia (DEMO)', 'campo', 'Ruta Provincial 00 km 12', 'Villa Ejemplo', 'Zona Norte', -34.452100, -59.432700, 'Responsable Ficticio 1', 'DEMO-0001', 'Datos ficticios de demostración.'),
-      (v_org, 'Haras El Ejemplo (DEMO)', 'haras', 'Camino Vecinal s/n', 'Pueblo Muestra', 'Zona Norte', -34.501300, -59.301900, 'Responsable Ficticio 2', 'DEMO-0002', 'Datos ficticios de demostración.'),
-      (v_org, 'Tambo San Ensayo (DEMO)', 'tambo', 'Paraje Los Prototipos', 'Colonia Prueba', 'Zona Sur', -35.102400, -59.812600, 'Responsable Ficticio 3', 'DEMO-0003', 'Datos ficticios de demostración.'),
-      (v_org, 'Refugio Municipal Demo', 'refugio', 'Calle Imaginaria 123', 'Ciudad Modelo', 'Zona Urbana', -34.921500, -57.954500, 'Responsable Ficticio 4', null, 'Datos ficticios de demostración.')
-    returning id
-  )
-  select array_agg(id) into v_est from ins;
-
-  -- Animales ficticios
-  for v_i in 1..36 loop
-    if v_i <= 8 then
-      v_species := 'equine'; v_name := v_names_horse[v_i]; v_breed := (array['Criollo', 'Cuarto de Milla', 'Silla Argentino', 'Árabe'])[1 + v_i % 4]; v_est_id := v_est[1 + v_i % 2];
-    elsif v_i <= 22 then
-      v_species := 'bovine'; v_name := v_names_cow[v_i - 8]; v_breed := (array['Holando Argentino', 'Aberdeen Angus', 'Hereford', 'Jersey'])[1 + v_i % 4]; v_est_id := case when v_i % 3 = 0 then v_est[1] else v_est[3] end;
-    elsif v_i <= 28 then
-      v_species := 'canine'; v_name := v_names_dog[v_i - 22]; v_breed := (array['Mestizo', 'Ovejero Alemán', 'Labrador', 'Mestizo'])[1 + v_i % 4]; v_est_id := v_est[4];
-    elsif v_i <= 32 then
-      v_species := 'feline'; v_name := v_names_cat[v_i - 28]; v_breed := 'Común europeo'; v_est_id := v_est[4];
-    elsif v_i <= 34 then
-      v_species := 'ovine'; v_name := v_names_small[v_i - 32]; v_breed := 'Corriedale'; v_est_id := v_est[1];
-    else
-      v_species := 'caprine'; v_name := v_names_small[v_i - 32]; v_breed := 'Criolla'; v_est_id := v_est[1];
-    end if;
-
-    insert into public.animals (org_id, name, species_id, breed, sex, birth_date, birth_date_estimated, color, markings,
-                                tag_number, microchip, establishment_id, location_detail, health_status, responsible_id, notes)
-    values (v_org, v_name, (v_sp ->> v_species)::uuid, v_breed,
-            case when v_i % 2 = 0 then 'female'::public.animal_sex else 'male'::public.animal_sex end,
-            current_date - (200 + (v_i * 137) % 3200), v_i % 5 = 0,
-            (array['Zaino', 'Overo', 'Negro', 'Colorado', 'Tostado', 'Blanco', 'Atigrado'])[1 + v_i % 7],
-            case when v_i % 4 = 0 then 'Estrella en la frente (dato ficticio)' else null end,
-            case when v_species in ('bovine', 'ovine', 'caprine') then 'DEMO-' || lpad(v_i::text, 5, '0') else null end,
-            case when v_species in ('equine', 'canine', 'feline') then '999000' || lpad((100000 + v_i)::text, 9, '0') else null end,
-            v_est_id,
-            case when v_species = 'bovine' then 'Potrero ' || (1 + v_i % 4) when v_species = 'equine' then 'Box ' || v_i else null end,
-            case when v_i in (3, 15) then 'observation'::public.health_status when v_i = 5 then 'treatment'::public.health_status when v_i = 24 then 'sick'::public.health_status else 'healthy'::public.health_status end,
-            v_user,
-            'Animal ficticio creado para la demostración.')
-    returning id into v_animal;
-    v_animals := v_animals || v_animal;
-
-    -- Vacunación (algunas con próxima fecha vencida o cercana → tareas y alertas)
-    insert into public.health_events (org_id, animal_id, kind, event_date, product, dose, route, batch, prescribed_by, administered_by, next_due_date, notes, created_by)
-    values (v_org, v_animal, 'vaccination', current_date - (30 + (v_i * 53) % 330),
-            case v_species when 'canine' then 'Vacuna antirrábica (DEMO)' when 'feline' then 'Vacuna antirrábica (DEMO)'
-                           when 'equine' then 'Vacuna influenza equina (DEMO)' else 'Vacuna clostridial (DEMO)' end,
-            'Según indicación profesional', 'Subcutánea', 'L-DEMO-' || (100 + v_i),
-            'Dra. Profesional Ficticia (DEMO)', 'Inspector de demostración',
-            current_date + ((v_i * 29) % 40) - 6,
-            'Registro ficticio.', v_user);
-
-    if v_i % 2 = 0 then
-      insert into public.health_events (org_id, animal_id, kind, event_date, product, dose, route, prescribed_by, administered_by, next_due_date, notes, created_by)
-      values (v_org, v_animal, 'deworming', current_date - (20 + (v_i * 41) % 120), 'Antiparasitario (DEMO)', 'Según indicación profesional', 'Oral',
-              'Dra. Profesional Ficticia (DEMO)', 'Inspector de demostración', current_date + ((v_i * 17) % 30) - 3, 'Registro ficticio.', v_user);
-    end if;
-
-    -- Inspecciones históricas (para comparar y ver tendencias)
-    insert into public.inspections (org_id, kind, performed_at, inspector_id, animal_id, body_condition, behavior, feeding, general_state, observations, actions_taken, clinical_signs)
-    values
-      (v_org, 'individual', now() - make_interval(days => 60 + v_i % 20), v_user, v_animal,
-       least(5, greatest(1, 3 + ((v_i % 5) - 2) * 0.5)), 'normal', 'normal', 'good', 'Inspección de rutina (ficticia).', 'Ninguna.', '{}'),
-      (v_org, 'individual', now() - make_interval(days => 5 + v_i % 20), v_user, v_animal,
-       least(5, greatest(1, 3 + ((v_i % 5) - 2) * 0.5 - case when v_i in (3, 5, 15, 24) then 1 else 0 end)),
-       case when v_i in (5, 24) then 'apathetic' else 'normal' end,
-       case when v_i in (5, 24) then 'reduced' else 'normal' end,
-       case when v_i = 24 then 'poor' when v_i in (3, 5, 15) then 'fair' else 'good' end,
-       case when v_i in (3, 5, 15, 24) then 'Se observan cambios respecto de la inspección anterior (ficticio).' else 'Sin novedades (ficticio).' end,
-       case when v_i in (5, 24) then 'Se notificó al veterinario (ficticio).' else 'Ninguna.' end,
-       case when v_i = 24 then array['decaimiento', 'falta de apetito'] when v_i = 5 then array['cojera'] else '{}'::text[] end);
-  end loop;
-
-  -- Observaciones
-  insert into public.animal_notes (org_id, animal_id, body, is_concern, author_id) values
-    (v_org, v_animals[3], 'Pasa más tiempo echado que el resto del grupo (observación ficticia).', true, v_user),
-    (v_org, v_animals[3], 'Se mantiene en observación; come con normalidad (ficticio).', false, v_user),
-    (v_org, v_animals[24], 'Decaído desde ayer, rechaza parte del alimento (ficticio).', true, v_user),
-    (v_org, v_animals[24], 'Continúa decaído por la mañana (ficticio).', true, v_user),
-    (v_org, v_animals[10], 'Buen estado general (ficticio).', false, v_user);
-
-  -- Incidentes / casos ficticios
-  insert into public.incidents (org_id, title, description, animal_id, signs, severity, status, vet_notified, vet_name, occurred_at, source, created_by)
-  values (v_org, 'Cojera en miembro anterior izquierdo', 'Caballo adulto con cojera marcada y lesión visible en el casco (caso ficticio).',
-          v_animals[5], array['cojera', 'lesión en casco', 'dificultad para caminar'], 'high', 'monitoring', true,
-          'Dra. Profesional Ficticia (DEMO)', now() - interval '4 days', 'manual', v_user)
-  returning id into v_inc;
-  insert into public.incident_updates (org_id, incident_id, body, author_id) values
-    (v_org, v_inc, 'Se dio aviso a la veterinaria y se restringió el movimiento del animal según su indicación (ficticio).', v_user);
-  insert into public.health_events (org_id, animal_id, kind, event_date, product, dose, prescribed_by, administered_by, next_due_date, notes, incident_id, created_by)
-  values (v_org, v_animals[5], 'treatment', current_date - 3, 'Tratamiento indicado por la veterinaria (DEMO)', 'Según receta', 'Dra. Profesional Ficticia (DEMO)',
-          'Inspector de demostración', current_date + 1, 'Registro ficticio de un tratamiento indicado por profesional.', v_inc, v_user);
-
-  insert into public.incidents (org_id, title, description, establishment_id, species_id, affected_count, signs, severity, status, suspected_outbreak, occurred_at, source, created_by)
-  values (v_org, 'Diarrea en varios terneros del tambo', 'Se observan 4 terneros con diarrea en la misma semana (caso ficticio).',
-          v_est[3], (v_sp ->> 'bovine')::uuid, 4, array['diarrea', 'deshidratación leve'], 'high', 'open', true,
-          now() - interval '2 days', 'manual', v_user);
-
-  insert into public.incidents (org_id, title, description, animal_id, signs, severity, status, occurred_at, source, created_by)
-  values
-    (v_org, 'Decaimiento y falta de apetito', 'Perro del refugio decaído (caso ficticio).', v_animals[24], array['decaimiento', 'falta de apetito'], 'moderate', 'open', now() - interval '9 days', 'inspection', v_user),
-    (v_org, 'Herida superficial en miembro', 'Herida por alambrado, ya cicatrizada (caso ficticio).', v_animals[12], array['herida superficial'], 'low', 'resolved', now() - interval '40 days', 'manual', v_user),
-    (v_org, 'Tos aislada', 'Tos ocasional que remitió (caso ficticio).', v_animals[3], array['tos'], 'low', 'closed', now() - interval '25 days', 'manual', v_user),
-    (v_org, 'Revisión de pezuñas', 'Leve crecimiento de pezuñas (caso ficticio).', v_animals[3], array['pezuñas largas'], 'low', 'resolved', now() - interval '12 days', 'manual', v_user);
-
-  -- Protocolos: uno validado (validación ficticia) y uno en borrador
-  insert into public.protocols (org_id, name, species_id, kind, description, product_hint, min_age_days, interval_days, context, status, validated_by_name, validated_license, validated_at)
-  values (v_org, 'Vacunación antirrábica anual (DEMO)', (v_sp ->> 'canine')::uuid, 'vaccination',
-          'Protocolo ficticio para mostrar el flujo de validación.', 'Vacuna antirrábica indicada por el profesional', 90, 365,
-          'Demostración', 'validated', 'Dra. Profesional Ficticia (DEMO)', 'MP 0000-DEMO', now())
-  returning id into v_proto;
-  insert into public.protocols (org_id, name, species_id, kind, description, min_age_days, interval_days, context, status)
-  values (v_org, 'Control veterinario semestral de equinos (borrador DEMO)', (v_sp ->> 'equine')::uuid, 'vet_control',
-          'Borrador ficticio: requiere validación de un profesional veterinario antes de generar tareas.', 365, 180, 'Demostración', 'draft');
-
-  -- Tareas manuales
-  insert into public.tasks (org_id, kind, title, description, due_date, establishment_id, priority, assigned_to) values
-    (v_org, 'inspection', 'Inspección de bioseguridad del tambo (DEMO)', 'Recorrer instalaciones con la lista de verificación.', current_date + 2, v_est[3], 'high', v_user),
-    (v_org, 'vet_control', 'Visita veterinaria al haras (DEMO)', 'Control general programado (ficticio).', current_date + 6, v_est[2], 'normal', v_user),
-    (v_org, 'reminder', 'Reponer guantes y desinfectante (DEMO)', null, current_date - 2, v_est[4], 'normal', v_user);
-
-  perform public.refresh_alerts(v_org, true);
-  return v_org;
-end;
-$$;
-
-grant execute on function public.create_demo_organization() to authenticated;
-
--- ===== supabase/migrations/20261211000008_dashboard.sql =====
--- =============================================================================
--- VETGUARD · Resúmenes agregados para panel, estadísticas y mapa.
--- Funciones SECURITY INVOKER: respetan RLS (cada usuario solo agrega lo que
--- puede leer). Se calculan en la base para escalar a miles de animales sin
--- transferir filas al servidor de la aplicación.
--- =============================================================================
-
-create or replace function public.dashboard_summary(p_org uuid, p_today date default current_date)
-returns jsonb
-language plpgsql
-stable
-security invoker
-set search_path = ''
-as $$
-declare
-  v jsonb;
-begin
-  if not public.is_org_member(p_org) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-
-  with a as (
-    select id, species_id, health_status, establishment_id
-    from public.animals
-    where org_id = p_org and archived_at is null
-  ),
-  live as (
-    select * from a where health_status not in ('deceased', 'transferred')
-  ),
-  t as (
-    select kind, due_date from public.tasks where org_id = p_org and status = 'pending'
-  ),
-  weeks as (
-    select generate_series(
-      date_trunc('week', p_today::timestamp)::date - 77,
-      date_trunc('week', p_today::timestamp)::date,
-      interval '7 days'
-    )::date as week
-  )
-  select jsonb_build_object(
-    'animals_total', (select count(*) from live),
-    'animals_registered', (select count(*) from a),
-    'follow_up', (select count(*) from live where health_status in ('observation', 'sick', 'treatment', 'isolation')),
-    'by_species', coalesce((
-      select jsonb_agg(jsonb_build_object('species_id', s.id, 'name', s.name, 'count', x.n) order by x.n desc)
-      from (select species_id, count(*) n from live group by species_id) x
-      join public.species s on s.id = x.species_id
-    ), '[]'::jsonb),
-    'by_status', coalesce((
-      select jsonb_object_agg(health_status, n) from (select health_status, count(*) n from a group by health_status) x
-    ), '{}'::jsonb),
-    'incidents_active', (select count(*) from public.incidents where org_id = p_org and status in ('open', 'monitoring')),
-    'incidents_critical', (select count(*) from public.incidents where org_id = p_org and status in ('open', 'monitoring') and severity in ('high', 'critical')),
-    'outbreaks_suspected', (select count(*) from public.incidents where org_id = p_org and status in ('open', 'monitoring') and suspected_outbreak),
-    'alerts', coalesce((
-      select jsonb_object_agg(severity, n) from (
-        select severity, count(*) n from public.alerts where org_id = p_org and status in ('open', 'acknowledged') group by severity
-      ) x
-    ), '{}'::jsonb),
-    'inspections_30d', (select count(*) from public.inspections where org_id = p_org and voided_at is null and performed_at >= p_today - 30),
-    'inspections_month', (select count(*) from public.inspections where org_id = p_org and voided_at is null and performed_at >= date_trunc('month', p_today::timestamp)),
-    'vaccinations_upcoming', (select count(*) from t where kind = 'vaccination' and due_date between p_today and p_today + 30),
-    'vaccinations_overdue', (select count(*) from t where kind = 'vaccination' and due_date < p_today),
-    'dewormings_pending', (select count(*) from t where kind = 'deworming' and due_date <= p_today + 30),
-    'tasks_overdue', (select count(*) from t where due_date < p_today),
-    'tasks_today', (select count(*) from t where due_date = p_today),
-    'activity', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'week', w.week,
-        'inspections', (select count(*) from public.inspections i where i.org_id = p_org and i.voided_at is null and i.performed_at >= w.week and i.performed_at < w.week + 7),
-        'incidents', (select count(*) from public.incidents n where n.org_id = p_org and n.occurred_at >= w.week and n.occurred_at < w.week + 7)
-      ) order by w.week)
-      from weeks w
-    ), '[]'::jsonb)
-  ) into v;
-  return v;
-end;
-$$;
-
-grant execute on function public.dashboard_summary(uuid, date) to authenticated;
-
--- Indicadores por establecimiento (listado, mapa sanitario e informes).
-create or replace function public.establishment_stats(p_org uuid)
-returns table (
-  establishment_id uuid,
-  animals bigint,
-  follow_up bigint,
-  active_incidents bigint,
-  outbreaks bigint,
-  last_inspection timestamptz,
-  inspections_30d bigint
-)
-language sql
-stable
-security invoker
-set search_path = ''
-as $$
-  select e.id,
-    (select count(*) from public.animals a where a.org_id = p_org and a.establishment_id = e.id and a.archived_at is null),
-    (select count(*) from public.animals a where a.org_id = p_org and a.establishment_id = e.id and a.archived_at is null
-       and a.health_status in ('observation', 'sick', 'treatment', 'isolation')),
-    (select count(*) from public.incidents i where i.org_id = p_org and i.establishment_id = e.id and i.status in ('open', 'monitoring')),
-    (select count(*) from public.incidents i where i.org_id = p_org and i.establishment_id = e.id and i.status in ('open', 'monitoring') and i.suspected_outbreak),
-    (select max(performed_at) from public.inspections n where n.org_id = p_org and n.establishment_id = e.id and n.voided_at is null),
-    (select count(*) from public.inspections n where n.org_id = p_org and n.establishment_id = e.id and n.voided_at is null and n.performed_at >= now() - interval '30 days')
-  from public.establishments e
-  where e.org_id = p_org;
-$$;
-
-grant execute on function public.establishment_stats(uuid) to authenticated;
-
--- ===== supabase/migrations/20261211000009_statistics.sql =====
--- =============================================================================
--- VETGUARD · Estadísticas y tendencias (SECURITY INVOKER: respeta RLS).
--- =============================================================================
-
-create or replace function public.statistics_summary(p_org uuid, p_from date, p_to date)
-returns jsonb
-language plpgsql
-stable
-security invoker
-set search_path = ''
-as $$
-declare
-  v jsonb;
-begin
-  if not public.is_org_member(p_org) then
-    raise exception 'forbidden' using errcode = '42501';
-  end if;
-  if p_to < p_from or p_to - p_from > 3660 then
-    raise exception 'invalid_range' using errcode = '22023';
-  end if;
-
-  with live as (
-    select id, species_id, establishment_id, health_status
-    from public.animals
-    where org_id = p_org and archived_at is null and health_status not in ('deceased', 'transferred')
-  ),
-  inc as (
-    select * from public.incidents
-    where org_id = p_org and status <> 'dismissed'
-      and occurred_at >= p_from and occurred_at < p_to + 1
-  ),
-  insp as (
-    select * from public.inspections
-    where org_id = p_org and voided_at is null
-      and performed_at >= p_from and performed_at < p_to + 1
-  ),
-  months as (
-    select generate_series(date_trunc('month', p_from::timestamp), date_trunc('month', p_to::timestamp), interval '1 month')::date as m
-  )
-  select jsonb_build_object(
-    'species', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'species_id', s.id,
-        'name', s.name,
-        'animals', (select count(*) from live l where l.species_id = s.id),
-        'follow_up', (select count(*) from live l where l.species_id = s.id and l.health_status in ('observation', 'sick', 'treatment', 'isolation')),
-        'incidents', (select count(*) from inc i where i.species_id = s.id),
-        'inspections', (select count(*) from insp i where i.species_id = s.id),
-        'vaccinated_365', (
-          select count(distinct h.animal_id) from public.health_events h join live l on l.id = h.animal_id
-          where h.org_id = p_org and l.species_id = s.id and h.kind = 'vaccination' and h.voided_at is null and h.event_date > p_to - 365
-        ),
-        'dewormed_180', (
-          select count(distinct h.animal_id) from public.health_events h join live l on l.id = h.animal_id
-          where h.org_id = p_org and l.species_id = s.id and h.kind = 'deworming' and h.voided_at is null and h.event_date > p_to - 180
-        )
-      ) order by s.name)
-      from public.species s
-      where s.org_id = p_org and (s.active or exists (select 1 from live l where l.species_id = s.id))
-    ), '[]'::jsonb),
-    'monthly', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'month', mo.m,
-        'incidents', (select count(*) from inc i where date_trunc('month', i.occurred_at)::date = mo.m),
-        'severe', (select count(*) from inc i where date_trunc('month', i.occurred_at)::date = mo.m and i.severity in ('high', 'critical')),
-        'inspections', (select count(*) from insp i where date_trunc('month', i.performed_at)::date = mo.m)
-      ) order by mo.m)
-      from months mo
-    ), '[]'::jsonb),
-    'severity', coalesce((select jsonb_object_agg(severity, n) from (select severity, count(*) n from inc group by severity) x), '{}'::jsonb),
-    'top_signs', coalesce((
-      select jsonb_agg(jsonb_build_object('sign', sign, 'count', n) order by n desc, sign)
-      from (
-        select sign, count(*) n from (
-          select unnest(signs) sign from inc
-          union all
-          select unnest(clinical_signs) from insp
-        ) u group by sign order by n desc, sign limit 12
-      ) x
-    ), '[]'::jsonb),
-    'recurrent_animals', coalesce((
-      select jsonb_agg(jsonb_build_object('id', a.id, 'code', a.code, 'name', a.name, 'incidents', x.n, 'last', x.last) order by x.n desc, x.last desc)
-      from (
-        select animal_id, count(*) n, max(occurred_at) last from inc where animal_id is not null group by animal_id having count(*) >= 2 order by count(*) desc limit 15
-      ) x join public.animals a on a.id = x.animal_id
-    ), '[]'::jsonb),
-    'by_establishment', coalesce((
-      select jsonb_agg(jsonb_build_object('id', e.id, 'name', e.name, 'zone', e.zone, 'incidents', x.n, 'outbreaks', x.o) order by x.n desc)
-      from (
-        select establishment_id, count(*) n, count(*) filter (where suspected_outbreak) o from inc where establishment_id is not null group by establishment_id
-      ) x join public.establishments e on e.id = x.establishment_id
-    ), '[]'::jsonb),
-    'outbreaks', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', i.id, 'code', i.code, 'title', i.title, 'occurred_at', i.occurred_at, 'status', i.status,
-        'affected', i.affected_count, 'establishment', e.name, 'zoonotic', i.zoonotic_suspicion, 'vet_notified', i.vet_notified
-      ) order by i.occurred_at desc)
-      from inc i left join public.establishments e on e.id = i.establishment_id
-      where i.suspected_outbreak
-    ), '[]'::jsonb),
-    'by_inspector', coalesce((
-      select jsonb_agg(jsonb_build_object('user_id', inspector_id, 'count', n) order by n desc)
-      from (select inspector_id, count(*) n from insp where inspector_id is not null group by inspector_id) x
-    ), '[]'::jsonb),
-    'resolution_days', (
-      select round(avg(extract(epoch from (resolved_at - occurred_at)) / 86400)::numeric, 1)
-      from inc where resolved_at is not null
-    ),
-    'totals', jsonb_build_object(
-      'incidents', (select count(*) from inc),
-      'inspections', (select count(*) from insp),
-      'animals', (select count(*) from live),
-      'health_events', (select count(*) from public.health_events h where h.org_id = p_org and h.voided_at is null and h.event_date between p_from and p_to)
-    )
-  ) into v;
-  return v;
-end;
-$$;
-
-grant execute on function public.statistics_summary(uuid, date, date) to authenticated;
+end
+$migration$;

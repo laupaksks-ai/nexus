@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Pagination } from "@/components/shared/pagination";
-import { requireOrg } from "@/lib/auth/session";
+import { requireTenant } from "@/lib/auth/session";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -18,52 +18,36 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const ENTITY_LABELS: Record<string, string> = {
-  animals: "animal",
-  establishments: "establecimiento",
-  species: "especie",
-  health_events: "evento sanitario",
-  inspections: "inspección",
-  incidents: "caso",
-  incident_updates: "seguimiento de caso",
-  animal_notes: "observación",
-  attachments: "adjunto",
-  tasks: "tarea",
-  protocols: "protocolo",
-  alert_rules: "regla de alerta",
-  alerts: "alerta",
-  memberships: "membresía",
-  invitations: "invitación",
-  organizations: "organización",
-  ai_analyses: "análisis de VETGUARD Intelligence",
-  report: "informe",
-  backup: "respaldo",
-  qr: "código QR",
-};
-
-const EVENT_LABELS: Record<string, string> = {
-  "report.generated": "Generó un informe PDF",
-  "backup.exported": "Exportó un respaldo de datos",
-  "data.exported": "Exportó datos (CSV)",
-  "qr.rotated": "Regeneró el código QR de un animal",
-  "ai.analysis": "Consultó a VETGUARD Intelligence",
-  "sync.batch": "Sincronizó registros cargados sin conexión",
-  "offline.snapshot": "Descargó la copia de trabajo sin conexión",
+  tenants: "datos del negocio",
+  tenant_members: "empleado",
+  subscriptions: "suscripción",
+  customers: "cliente",
+  devices: "dispositivo",
+  repair_orders: "orden de reparación",
+  repair_parts: "repuesto de una orden",
+  products: "producto",
+  warranty_policies: "política de garantía",
+  warranties: "garantía",
+  payments: "pago",
+  expenses: "egreso",
+  sales: "venta",
+  cash_registers: "caja",
+  payment_methods: "método de pago",
 };
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "", label: "Todo" },
-  { key: "animals", label: "Animales" },
-  { key: "health_events", label: "Sanidad" },
-  { key: "inspections", label: "Inspecciones" },
-  { key: "incidents", label: "Casos" },
-  { key: "alerts", label: "Alertas" },
-  { key: "protocols", label: "Protocolos" },
-  { key: "alert_rules", label: "Reglas" },
-  { key: "memberships", label: "Equipo" },
+  { key: "repair_orders", label: "Reparaciones" },
+  { key: "customers", label: "Clientes" },
+  { key: "products", label: "Inventario" },
+  { key: "payments", label: "Pagos" },
+  { key: "expenses", label: "Egresos" },
+  { key: "cash_registers", label: "Caja" },
+  { key: "tenant_members", label: "Empleados" },
+  { key: "tenants", label: "Negocio" },
 ];
 
 function describe(action: string, entity: string) {
-  if (EVENT_LABELS[action]) return EVENT_LABELS[action];
   const what = ENTITY_LABELS[entity] ?? entity;
   if (ACTION_LABELS[action]) return `${ACTION_LABELS[action]} ${what}`;
   return `${action.replaceAll("_", " ")} · ${what}`;
@@ -76,16 +60,16 @@ function formatValue(v: unknown) {
 }
 
 export default async function AuditPage({ searchParams }: PageProps<"/settings/audit">) {
-  const ctx = await requireOrg("audit:read");
+  const ctx = await requireTenant("audit:read");
   const sp = await searchParams;
   const page = Math.max(1, Math.min(10_000, Number(sp.page) || 1));
   const entity = typeof sp.entity === "string" && FILTERS.some((f) => f.key === sp.entity) ? sp.entity : "";
 
   let query = ctx.supabase
     .from("audit_logs")
-    .select("id, actor_id, action, entity_type, entity_id, summary, changes, metadata, created_at", { count: "exact" })
-    .eq("org_id", ctx.org.id);
-  if (entity) query = query.eq("entity_type", entity);
+    .select("id, actor_id, action, entity, entity_id, old_data, new_data, metadata, created_at", { count: "exact" })
+    .eq("tenant_id", ctx.tenant.id);
+  if (entity) query = query.eq("entity", entity);
   const { data, count, error } = await query.order("created_at", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
   if (error) throw error;
   const actorIds = [...new Set((data ?? []).map((l) => l.actor_id).filter(Boolean))] as string[];
@@ -98,8 +82,8 @@ export default async function AuditPage({ searchParams }: PageProps<"/settings/a
         <div>
           <CardTitle>Registro de auditoría</CardTitle>
           <CardDescription>
-            Cada alta, modificación, anulación y eliminación queda registrada por la base de datos con su autor y los valores anteriores. Es de solo lectura: nadie
-            puede editarlo ni borrarlo desde la aplicación.
+            Cada alta, modificación, anulación y eliminación queda registrada por la base de datos con su autor y los valores anteriores. Es de solo lectura:
+            nadie puede editarlo ni borrarlo desde la aplicación.
           </CardDescription>
         </div>
       </CardHeader>
@@ -125,28 +109,31 @@ export default async function AuditPage({ searchParams }: PageProps<"/settings/a
           <>
             <ol className="divide-y divide-border">
               {(data ?? []).map((l) => {
-                const changes = (l.changes ?? {}) as Record<string, [unknown, unknown]>;
-                const changeKeys = Object.keys(changes).filter((k) => !["updated_at"].includes(k));
+                // En modificaciones, old_data/new_data contienen solo los campos que cambiaron.
+                const oldData = (l.old_data ?? {}) as Record<string, unknown>;
+                const newData = (l.new_data ?? {}) as Record<string, unknown>;
+                const changeKeys = l.action === "update" ? Object.keys(newData) : [];
+                const reason = (l.metadata as Record<string, unknown> | null)?.reason;
                 return (
                   <li key={l.id} className="grid gap-1 py-3 text-sm">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="font-medium">{describe(l.action, l.entity_type)}</span>
+                      <span className="font-medium">{describe(l.action, l.entity)}</span>
                       {l.action === "delete" ? <Badge variant="destructive">eliminación</Badge> : null}
                       <span className="text-muted-foreground">{l.actor_id ? (actorName.get(l.actor_id) ?? "Ex miembro") : "Sistema"}</span>
                       <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(l.created_at)}</span>
                     </div>
-                    {l.summary ? <p className="text-muted-foreground">{l.summary}</p> : null}
+                    {typeof reason === "string" ? <p className="text-muted-foreground">Motivo: {reason}</p> : null}
                     {changeKeys.length ? (
                       <ul className="mt-1 grid gap-0.5 font-mono text-xs text-muted-foreground">
                         {changeKeys.slice(0, 8).map((k) => (
                           <li key={k} className="truncate">
-                            <span className="text-foreground/80">{k}</span>: {formatValue(changes[k]?.[0])} → <span className="text-primary">{formatValue(changes[k]?.[1])}</span>
+                            <span className="text-foreground/80">{k}</span>: {formatValue(oldData[k])} → <span className="text-primary">{formatValue(newData[k])}</span>
                           </li>
                         ))}
                         {changeKeys.length > 8 ? <li>… y {changeKeys.length - 8} campos más</li> : null}
                       </ul>
                     ) : null}
-                    {!l.summary && !changeKeys.length && Object.keys(l.metadata ?? {}).length ? (
+                    {typeof reason !== "string" && !changeKeys.length && Object.keys(l.metadata ?? {}).length ? (
                       <p className="truncate font-mono text-xs text-muted-foreground">{JSON.stringify(l.metadata)}</p>
                     ) : null}
                   </li>
