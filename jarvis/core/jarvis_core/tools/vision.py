@@ -4,8 +4,8 @@
 * Por defecto ``capture_screen`` y ``capture_window`` están en la lista "pedir permiso
   siempre": cada captura se autoriza (configurable).
 * Lo que JARVIS ve se muestra en la conversación como miniatura (``preview``).
-* No se guardan archivos: la imagen sólo viaja a Claude y queda dentro de su
-  conversación (se borra con ella).
+* No se guardan archivos: la imagen sólo viaja a Claude durante el turno; en el
+  historial guardado queda un aviso en su lugar.
 
 El resultado incluye cómo convertir coordenadas de la imagen a la pantalla, para que
 el agente Computer pueda hacer clic en lo que vio.
@@ -19,9 +19,10 @@ import json
 from typing import Any
 
 from ..platform import desktop_api, normalize
-from ..security.paths import PathDenied, PathGuard
+from ..security.paths import PathDenied
 from ..services import Services
 from .base import Risk, Tool, ToolRegistry, ToolResult
+from .files import path_guard
 
 PREVIEW_WIDTH = 480
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
@@ -111,10 +112,8 @@ def register(registry: ToolRegistry, services: Services, *, grabber=None) -> Non
                        f"Captura {enc['original_size'][0]}×{enc['original_size'][1]}")
 
     def analyze_image_file(args: dict[str, Any]) -> ToolResult:
-        cfg = services.config
-        guard = PathGuard(services.settings.load().allowed_roots, [cfg.config_dir, cfg.data_dir] if cfg else [])
         try:
-            path = guard.check(args["path"])
+            path = path_guard(services).check(args["path"])
         except PathDenied as exc:
             return ToolResult.error(str(exc))
         if path.suffix.lower() not in IMAGE_EXTS:
@@ -134,10 +133,8 @@ def register(registry: ToolRegistry, services: Services, *, grabber=None) -> Non
         return _result(enc, {"source": "file", "path": str(path)}, f"{path.name} ({enc['original_size'][0]}×{enc['original_size'][1]})")
 
     def assess_file(args: dict[str, Any]) -> tuple[Risk, str | None]:
-        cfg = services.config
         try:
-            PathGuard(services.settings.load().allowed_roots, [cfg.config_dir, cfg.data_dir] if cfg else []).check(
-                args.get("path", ""))
+            path_guard(services).check(args.get("path", ""))
         except PathDenied as exc:
             return Risk.FORBIDDEN, str(exc)
         return Risk.READ, None

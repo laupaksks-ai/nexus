@@ -11,7 +11,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 5 | Memoria persistente (SQLite + FTS5 + embeddings) | ✅ Completa |
 | 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | ✅ Completa* |
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | ✅ Completa |
-| 8 | Investigación web y agentes Research/Developer | Pendiente |
+| 8 | Investigación web y agentes Research/Developer | ✅ Completa |
 | 9 | Automatizaciones y tareas programadas + notificaciones | Pendiente |
 | 10 | Gestión empresarial | Pendiente |
 | 11 | Seguridad, pruebas en Windows (CI), optimización | Pendiente |
@@ -121,6 +121,20 @@ historial guardado (SQLite) se reemplazan por un aviso; nunca se escriben en dis
 
 **Investigación en vivo**: las búsquedas web del servidor se informan durante el
 streaming, así sus tarjetas y fuentes aparecen antes de la respuesta.
+
+## Fase 8 — Investigación y desarrollo
+
+**Research**: búsqueda y lectura web con las herramientas de servidor de Claude
+(`web_search` / `web_fetch`, con filtrado dinámico); tarjetas y fuentes en vivo en la
+conversación; `save_report` guarda un informe Markdown en `Documentos\JARVIS\Informes`
+con su lista de fuentes (sin fuentes no se guarda; nunca sobrescribe). El prompt exige
+citar, separar lo confirmado de lo estimado y declarar las búsquedas fallidas.
+
+**Developer** (sólo lectura): `project_overview` (lenguajes, manifiestos con
+dependencias y scripts, README, árbol, git), `search_code` (texto o regex, omite
+dependencias, compilados y archivos con secretos), `read_code_lines` (líneas
+numeradas) y `git_status` (rama, cambios, commits). Escribir usa las herramientas de
+archivos con sus autorizaciones.
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

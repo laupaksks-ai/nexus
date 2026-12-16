@@ -87,12 +87,17 @@ def organize_plan(folder: Path) -> list[dict[str, str]]:
     return plan
 
 
+def path_guard(services: Services) -> PathGuard:
+    """Guardián de rutas con la configuración vigente (carpetas permitidas y datos propios)."""
+    settings = services.settings.load()
+    cfg = services.config
+    protected = [cfg.config_dir, cfg.data_dir] if cfg is not None else []
+    return PathGuard(settings.allowed_roots, protected)
+
+
 def register(registry: ToolRegistry, services: Services) -> None:
     def guard() -> PathGuard:
-        settings = services.settings.load()
-        cfg = services.config
-        protected = [cfg.config_dir, cfg.data_dir] if cfg is not None else []
-        return PathGuard(settings.allowed_roots, protected)
+        return path_guard(services)
 
     def assess_paths(*fields: str, write: tuple[str, ...] = ()):
         def assess(args: dict[str, Any]) -> tuple[Risk, str | None]:

@@ -51,6 +51,15 @@ Reglas obligatorias que implementa el motor:
   un mensaje o confirmar una compra), y `request_authorization` cubre los pasos
   irreversibles hechos con clics.
 
+## Proyectos de código
+
+- Las herramientas de desarrollo son de sólo lectura y respetan las carpetas
+  permitidas; `.env`, llaves y credenciales nunca se leen ni aparecen en búsquedas.
+- `git` se ejecuta sin shell, con tiempo límite, sin *hooks*, con `core.fsmonitor`
+  desactivado y sin difusores externos: abrir un repositorio descargado no ejecuta
+  comandos de su configuración.
+- No se ejecuta código del proyecto salvo con un comando autorizado.
+
 ## Capturas de pantalla
 
 - Sólo bajo demanda: no hay captura continua ni en segundo plano.

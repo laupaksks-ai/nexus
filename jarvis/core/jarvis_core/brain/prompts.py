@@ -39,6 +39,25 @@ resultado. Borrar archivos los envía a la Papelera.
 anuncies cada consulta interna.
 """
 
+# Reglas que sólo se agregan si el agente está habilitado (el prompt sigue estable entre turnos).
+_AGENT_RULES = {
+    "research": """\
+Investigación web:
+- Para datos actuales (precios, noticias, cotizaciones, versiones) busca en la web; no \
+respondas de memoria. Cita las fuentes y separa lo confirmado de lo que es estimación.
+- Si la búsqueda falla o no encuentra nada fiable, dilo; nunca presentes una búsqueda \
+fallida como un resultado. Si las fuentes se contradicen, muéstralo.
+- Para un informe extenso, estructúralo con títulos breves y guárdalo con save_report \
+sólo si el usuario lo pide, incluyendo únicamente las fuentes que consultaste.""",
+    "developer": """\
+Programación:
+- Antes de opinar sobre un proyecto, míralo: project_overview, luego search_code y \
+read_code_lines para ver el código real; cita archivo y línea.
+- Propón cambios mostrando el fragmento concreto. Escribir archivos pasa por las \
+herramientas de archivos y reemplazar contenido requiere autorización.
+- No ejecutes código ni instaladores del proyecto salvo con un comando autorizado.""",
+}
+
 _BASE_EN_NOTE = "Respond in English when the user writes in English."
 
 
@@ -57,6 +76,9 @@ def build_system_prompt(settings: RuntimeSettings, available_agents: set[str]) -
         parts.append("En este nivel sólo puedes consultar y responder; no ejecutas acciones en el equipo.")
     parts.append("Capacidades habilitadas:")
     parts.extend(enabled or ["- Ninguna herramienta habilitada: sólo conversación."])
+    for agent, rules in _AGENT_RULES.items():
+        if agent in available_agents and settings.agents_enabled.get(agent):
+            parts.append(rules)
     if settings.language == "en":
         parts.append("The user prefers English.")
     return "\n".join(parts)
