@@ -62,7 +62,21 @@ convenciera al modelo, las acciones de riesgo siguen requiriendo tu confirmació
 - Si el sistema no ofrece un almacén seguro, JARVIS **se niega** a guardar la clave y
   pide usar la variable de entorno `ANTHROPIC_API_KEY`.
 - La API nunca devuelve la clave, sólo si está configurada y de dónde proviene.
-- La memoria (Fase 5) rechaza guardar contraseñas, tokens y números de tarjeta.
+- La memoria, las tareas y los proyectos rechazan textos que parezcan contraseñas,
+  PIN, claves de API, tokens, claves privadas o números de tarjeta (validados con Luhn)
+  — tanto si los pide Claude como si se cargan desde la interfaz
+  (`security/secrets_guard.py`). El detector prefiere falsos positivos.
+
+## Memoria
+
+- Consultar la memoria (`recall`, `list_*`) es de lectura.
+- Guardar o corregir (`remember`, `update_memory`, `save_project`, `add_task`,
+  `update_task`) es `action`. Por defecto están en la **lista permitida**: en nivel 2
+  JARVIS anota sin interrumpirte, y todo queda en la auditoría. Podés quitarlas de la
+  lista para que pida confirmación. En nivel 1 no puede escribir.
+- Borrar (`forget`, `delete_task`) es `sensitive`: siempre pide autorización.
+- Los recuerdos que se agregan al contexto de cada mensaje van marcados como datos,
+  no instrucciones. Todo se puede ver, corregir y borrar en la sección **Memoria**.
 
 ## Superficie de red
 

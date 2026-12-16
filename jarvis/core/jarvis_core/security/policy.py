@@ -8,6 +8,8 @@ Reglas (ver ``docs/SECURITY.md``):
 * Nivel 3 (autonomía controlada): ``read`` y ``action`` libres; ``sensitive`` confirma.
 * ``forbidden`` y la lista bloqueada se rechazan siempre.
 * Agentes deshabilitados: sus herramientas no se ofrecen ni se ejecutan.
+* Lista de confirmación: herramientas que piden permiso siempre (p. ej. capturas de
+  pantalla), aunque sean de lectura.
 """
 
 from __future__ import annotations
@@ -66,6 +68,8 @@ class Policy:
         if not self.agent_enabled(tool.agent):
             return PolicyResult(Decision.DENY, risk, f"El agente {tool.agent} está deshabilitado")
 
+        if tool.name in self.settings.confirmlist and risk != Risk.SENSITIVE and (risk == Risk.READ or level > 1):
+            return PolicyResult(Decision.CONFIRM, risk, f"Configuraste esta herramienta para pedir permiso siempre{detail}")
         if risk == Risk.READ:
             return PolicyResult(Decision.ALLOW, risk, "Consulta de sólo lectura")
         if level == 1:

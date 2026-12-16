@@ -29,7 +29,7 @@ def test_settings_validation_and_persistence(db):
     repo = SettingsRepo(db)
     assert repo.load().autonomy_level == 1
     assert repo.update({"autonomy_level": 2, "agents_enabled": {"system": False}}).autonomy_level == 2
-    assert repo.load().agents_enabled == {"system": False}
+    assert repo.load().agents_enabled["system"] is False and repo.load().agents_enabled["memory"] is True
     for bad in ({"autonomy_level": 7}, {"effort": "turbo"}, {"model": "gpt-4"}, {"nope": 1},
                 {"blocklist": ["rm -rf"]}):
         with pytest.raises((ValueError, TypeError)):

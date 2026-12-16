@@ -383,6 +383,22 @@ function ProfileSection({
           </select>
         </label>
       </div>
+      <div className="agents">
+        <div className="agent-row">
+          <div>
+            <div className="agent-name">Recordar automáticamente</div>
+            <div className="muted small">
+              Antes de cada respuesta, JARVIS busca en su memoria los recuerdos relacionados con lo que le decís. Los de
+              importancia 5 se usan siempre.
+            </div>
+          </div>
+          <Toggle
+            checked={settings.memory_auto_recall}
+            label="Recordar automáticamente"
+            onChange={(v) => void onSave({ memory_auto_recall: v }, v ? "Recuerdo automático activado" : "Recuerdo automático desactivado")}
+          />
+        </div>
+      </div>
     </section>
   );
 }

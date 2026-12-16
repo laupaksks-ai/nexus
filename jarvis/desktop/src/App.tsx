@@ -4,6 +4,8 @@ import { Sidebar, type ViewId } from "./components/Sidebar";
 import { useCore } from "./lib/core-context";
 import { ConversationsView } from "./views/ConversationsView";
 import { HomeView } from "./views/HomeView";
+import { MemoryView } from "./views/MemoryView";
+import { ProjectsView } from "./views/ProjectsView";
 import { SettingsView } from "./views/SettingsView";
 import { SystemView } from "./views/SystemView";
 
@@ -27,6 +29,8 @@ export function App() {
         )}
         {view === "home" && <HomeView onOpenSettings={() => setView("settings")} />}
         {view === "conversations" && <ConversationsView onOpened={() => setView("home")} />}
+        {view === "memory" && <MemoryView />}
+        {view === "projects" && <ProjectsView />}
         {view === "system" && <SystemView />}
         {view === "settings" && <SettingsView />}
       </main>

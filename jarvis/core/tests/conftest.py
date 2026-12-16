@@ -61,9 +61,9 @@ class ScriptedProvider:
         self.script = list(script)
         self.calls: list[dict[str, Any]] = []
 
-    async def stream_turn(self, *, system, messages, tools, on_text):
+    async def stream_turn(self, *, system, messages, tools, on_text, server_tools=None):
         self.calls.append({"system": system, "messages": [dict(m) for m in messages],
-                           "tools": [t["name"] for t in tools]})
+                           "tools": [t["name"] for t in tools], "server_tools": [t["name"] for t in (server_tools or [])]})
         step = self.script.pop(0)
         if callable(step) and not isinstance(step, TurnResult):
             step = await step()
@@ -89,13 +89,14 @@ def keyring_backend() -> MemoryKeyring:
 def make_client(config, keyring_backend, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
-    def factory(provider: ScriptedProvider | None = None, registry=None) -> TestClient:
+    def factory(provider: ScriptedProvider | None = None, registry=None, embedder=None) -> TestClient:
         app = create_app(
             config, TOKEN,
             db=Database(":memory:"),
             credentials=CredentialStore(keyring_backend),
             provider_factory=(lambda settings, key: provider) if provider else None,
             registry=registry,
+            embedder=embedder,
         )
         client = TestClient(app)
         client.headers["Authorization"] = f"Bearer {TOKEN}"

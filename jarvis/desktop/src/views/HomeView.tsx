@@ -1,6 +1,7 @@
 import { ArrowUp, KeyRound, Plus, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CoreOrb, type OrbMode } from "../components/CoreOrb";
+import { SourceList } from "../components/SourceList";
 import { ToolCard } from "../components/ToolCard";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL, STATUS_LABEL } from "../lib/labels";
@@ -100,6 +101,7 @@ export function HomeView({ onOpenSettings }: { onOpenSettings: () => void }) {
               return (
                 <div key={item.id} className={`msg msg-assistant${item.streaming ? " streaming" : ""}`}>
                   {item.text}
+                  {item.sources && <SourceList sources={item.sources} />}
                 </div>
               );
             if (item.kind === "tool") return <ToolCard key={item.id} item={item} />;

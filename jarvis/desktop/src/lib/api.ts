@@ -72,6 +72,79 @@ export interface SecretStatus {
   secure_store: string | null;
 }
 
+export type MemoryCategory = "personal" | "preference" | "project" | "business" | "conversation" | "temporary";
+
+export interface Memory {
+  id: number;
+  category: MemoryCategory;
+  content: string;
+  tags: string[];
+  importance: number;
+  source: string;
+  project_id: number | null;
+  project: string | null;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+  score?: number;
+  semantic?: number | null;
+}
+
+export interface MemoryStatus {
+  memories: number;
+  embedded: number;
+  semantic: boolean;
+  semantic_model: string | null;
+  semantic_error: string | null;
+}
+
+export interface MemoryListing {
+  memories: Memory[];
+  counts: Partial<Record<MemoryCategory, number>>;
+  categories: Record<MemoryCategory, string>;
+  status: MemoryStatus;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  path: string | null;
+  description: string;
+  status: "active" | "paused" | "done";
+  open_tasks: number;
+  memories: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task {
+  id: number;
+  title: string;
+  notes: string;
+  due: string | null;
+  priority: 1 | 2 | 3;
+  done: boolean;
+  project_id: number | null;
+  project: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export type MemoryInput = Partial<Pick<Memory, "content" | "category" | "tags" | "importance">> & {
+  project?: string | null;
+  expires_in_days?: number;
+};
+
+export type TaskInput = Partial<Pick<Task, "title" | "notes" | "due" | "priority" | "done">> & {
+  project?: string | null;
+};
+
+const qs = (params: Record<string, string | number | boolean | null | undefined>) => {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  return entries.length ? `?${new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))}` : "";
+};
+
 export class Api {
   constructor(
     private readonly baseUrl: string,
@@ -124,4 +197,21 @@ export class Api {
   system = () => this.request<SystemSnapshot>("GET", "/api/system");
   audit = (limit = 100) => this.request<{ entries: AuditEntry[] }>("GET", `/api/audit?limit=${limit}`);
   usage = (days = 30) => this.request<UsageSummary>("GET", `/api/usage?days=${days}`);
+
+  memories = (opts: { category?: string; q?: string } = {}) =>
+    this.request<MemoryListing>("GET", `/api/memory${qs(opts)}`);
+  createMemory = (body: MemoryInput) => this.request<Memory>("POST", "/api/memory", body);
+  updateMemory = (id: number, body: MemoryInput) => this.request<Memory>("PUT", `/api/memory/${id}`, body);
+  deleteMemory = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/memory/${id}`);
+
+  projects = () => this.request<{ projects: Project[] }>("GET", "/api/projects");
+  saveProject = (body: Partial<Pick<Project, "name" | "path" | "description" | "status">>) =>
+    this.request<Project>("POST", "/api/projects", body);
+  deleteProject = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/projects/${id}`);
+
+  tasks = (opts: { include_done?: boolean; project?: string } = {}) =>
+    this.request<{ tasks: Task[] }>("GET", `/api/tasks${qs(opts)}`);
+  createTask = (body: TaskInput) => this.request<Task>("POST", "/api/tasks", body);
+  updateTask = (id: number, body: TaskInput) => this.request<Task>("PUT", `/api/tasks/${id}`, body);
+  deleteTask = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/tasks/${id}`);
 }

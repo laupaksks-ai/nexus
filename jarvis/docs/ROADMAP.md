@@ -8,7 +8,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 2 | Interfaz futurista (Electron + React) | ✅ Completa |
 | 3 | JARVIS CORE + Claude + herramientas del sistema + seguridad base | ✅ Completa |
 | 4 | Voz: palabra clave, Whisper, TTS, interrupción | ⏳ Siguiente |
-| 5 | Memoria persistente (SQLite + FTS5 + embeddings) | Pendiente |
+| 5 | Memoria persistente (SQLite + FTS5 + embeddings) | ✅ Completa |
 | 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | Pendiente |
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | Pendiente |
 | 8 | Investigación web y agentes Research/Developer | Pendiente |
@@ -41,8 +41,34 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
   diálogo de confirmación y botón Detener.
 - Secciones funcionales: Inicio, Conversaciones, Sistema (métricas en vivo, auditoría,
   consumo), Configuración (clave, modelo, esfuerzo, nivel, agentes, listas, arranque).
-- Las secciones Memoria, Automatizaciones y Proyectos aparecen deshabilitadas con la
-  fase en que se activan; no muestran datos de ejemplo.
+- Las secciones que todavía no tienen backend aparecen deshabilitadas con la fase en que
+  se activan; no muestran datos de ejemplo.
+
+## Fase 5 — Memoria persistente
+
+**Núcleo**
+- `memory/store.py`: recuerdos por categoría (personal, preferencias, proyectos, negocio,
+  conversaciones y decisiones, datos temporales con vencimiento), proyectos y tareas.
+- Búsqueda híbrida: FTS5 (insensible a tildes, con prefijos) + embeddings locales
+  multilingües (`fastembed`, `paraphrase-multilingual-MiniLM-L12-v2`, 384 dim.) combinados
+  con *Reciprocal Rank Fusion*. Umbrales calibrados con frases en español; sin
+  coincidencia real no devuelve nada. Si el modelo no está disponible, sigue con FTS5 y
+  lo informa. El modelo se descarga una vez, se carga al primer uso y se libera tras
+  10 minutos sin uso.
+- Contexto automático por mensaje (fecha y hora, recuerdos esenciales, recuerdos
+  relacionados, tareas vencidas o de hoy), agregado después del mensaje del usuario para
+  no romper la caché del prompt de sistema.
+- Herramientas: `remember`, `recall`, `list_memories`, `update_memory`, `forget`,
+  `save_project`, `list_projects`, `add_task`, `list_tasks`, `update_task`, `delete_task`.
+- Detector de secretos en todo lo que se guarda. REST para la interfaz, con auditoría.
+
+**Interfaz**
+- **Memoria**: categorías con conteos, búsqueda por texto o significado, alta, edición
+  y borrado con confirmación, importancia, etiquetas, proyecto y vencimiento.
+- **Proyectos**: proyectos con estado y carpeta, tareas con vencimiento (vencida / hoy),
+  prioridad, filtro por proyecto y completadas.
+- Respuestas con fuentes y herramientas con miniatura de lo analizado (para las fases
+  de investigación y visión).
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

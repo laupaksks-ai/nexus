@@ -71,4 +71,20 @@ describe("chatReducer", () => {
     expect(s.conversationId).toBe("c9");
     expect(s.items.map((i) => i.kind)).toEqual(["user", "assistant"]);
   });
+
+  it("adjunta fuentes y miniaturas reales a la respuesta y la herramienta", () => {
+    const src = [{ url: "https://example.org/a", title: "A" }];
+    const s = run([
+      { type: "conversation", conversation_id: "c1", title: "t" },
+      { type: "tool_call", call_id: "w1", tool: "web_search", agent: "research", input: {}, decision: "allowed", reason: "" },
+      { type: "tool_result", call_id: "w1", ok: true, summary: "3 resultados", sources: src, preview: "data:image/jpeg;base64,AA" },
+      { type: "assistant_delta", conversation_id: "c1", text: "Según A..." },
+      { type: "assistant_done", conversation_id: "c1", stop_reason: "end_turn", usage: {}, sources: src },
+    ]);
+    const tool = s.items[0];
+    const answer = s.items[1];
+    expect(tool.kind === "tool" && tool.result?.sources).toEqual(src);
+    expect(tool.kind === "tool" && tool.result?.preview).toBe("data:image/jpeg;base64,AA");
+    expect(answer.kind === "assistant" && answer.sources).toEqual(src);
+  });
 });

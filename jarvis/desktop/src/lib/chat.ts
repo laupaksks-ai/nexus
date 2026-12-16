@@ -1,9 +1,9 @@
 // Estado de la conversación activa, derivado de los eventos del núcleo.
-import type { CoreState, Decision, ServerEvent } from "./protocol";
+import type { CoreState, Decision, ServerEvent, Source } from "./protocol";
 
 export type ChatItem =
   | { kind: "user"; id: string; text: string }
-  | { kind: "assistant"; id: string; text: string; streaming: boolean }
+  | { kind: "assistant"; id: string; text: string; streaming: boolean; sources?: Source[] }
   | {
       kind: "tool";
       id: string;
@@ -12,7 +12,7 @@ export type ChatItem =
       input: unknown;
       decision: Decision;
       reason: string;
-      result: { ok: boolean; summary: string } | null;
+      result: { ok: boolean; summary: string; preview?: string; sources?: Source[] } | null;
     }
   | { kind: "notice"; id: string; level: "error" | "info"; text: string };
 
@@ -107,7 +107,9 @@ function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
       return {
         ...state,
         items: state.items.map((it) =>
-          it.kind === "tool" && it.id === ev.call_id ? { ...it, result: { ok: ev.ok, summary: ev.summary } } : it,
+          it.kind === "tool" && it.id === ev.call_id
+            ? { ...it, result: { ok: ev.ok, summary: ev.summary, preview: ev.preview, sources: ev.sources } }
+            : it,
         ),
       };
     case "confirm_request":
@@ -125,8 +127,21 @@ function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
       };
     case "confirm_closed":
       return state.confirm?.requestId === ev.request_id ? { ...state, confirm: null } : state;
-    case "assistant_done":
-      return { ...state, items: closeStreaming(state.items) };
+    case "assistant_done": {
+      const items = closeStreaming(state.items);
+      if (ev.sources?.length) {
+        // Las fuentes de la investigación se muestran bajo la última respuesta del turno.
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          if (it.kind === "user") break;
+          if (it.kind === "assistant") {
+            items[i] = { ...it, sources: ev.sources };
+            break;
+          }
+        }
+      }
+      return { ...state, items };
+    }
     case "error":
       if (ev.code === "busy") return state;
       return {

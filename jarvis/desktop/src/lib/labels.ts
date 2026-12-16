@@ -52,4 +52,29 @@ export const EVENT_LABEL: Record<string, string> = {
   settings_changed: "Ajustes",
   secret_changed: "Credenciales",
   conversation_deleted: "Conversación eliminada",
+  memory_created: "Recuerdo creado",
+  memory_updated: "Recuerdo editado",
+  memory_deleted: "Recuerdo eliminado",
+  project_saved: "Proyecto guardado",
+  project_deleted: "Proyecto eliminado",
+  task_created: "Tarea creada",
+  task_updated: "Tarea editada",
+  task_deleted: "Tarea eliminada",
 };
+
+export const IMPORTANCE_LABEL: Record<number, string> = {
+  1: "Mínima",
+  2: "Baja",
+  3: "Normal",
+  4: "Alta",
+  5: "Esencial",
+};
+
+export const PRIORITY_LABEL: Record<number, string> = { 1: "Alta", 2: "Normal", 3: "Baja" };
+
+export const PROJECT_STATUS_LABEL: Record<string, string> = { active: "Activo", paused: "En pausa", done: "Terminado" };
+
+/** "1 recuerdo", "3 recuerdos". */
+export function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}

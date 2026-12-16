@@ -1,5 +1,6 @@
 import { CheckCircle2, CircleSlash, Loader2, ShieldAlert, Wrench, XCircle } from "lucide-react";
 import type { ChatItem } from "../lib/chat";
+import { SourceList } from "./SourceList";
 import { DECISION_LABEL } from "../lib/labels";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -31,6 +32,13 @@ export function ToolCard({ item }: { item: ToolItem }) {
       </div>
       {hasInput ? <code className="tool-input">{JSON.stringify(item.input)}</code> : null}
       {blocked && <div className="tool-reason">{item.result?.summary ?? item.reason}</div>}
+      {item.result?.preview && (
+        <figure className="tool-preview">
+          <img src={item.result.preview} alt="Imagen que analizó JARVIS" />
+          <figcaption>Esto es lo que JARVIS vio</figcaption>
+        </figure>
+      )}
+      {item.result?.sources && <SourceList sources={item.result.sources} max={5} />}
     </div>
   );
 }

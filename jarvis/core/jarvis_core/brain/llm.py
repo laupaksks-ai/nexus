@@ -44,6 +44,10 @@ class TurnResult:
     text: str
     tool_uses: list[ToolUse] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
+    # Herramientas del servidor (búsqueda/lectura web) ejecutadas por Anthropic en este turno.
+    server_calls: list[dict[str, Any]] = field(default_factory=list)
+    # Fuentes citadas en el texto de la respuesta.
+    sources: list[dict[str, str]] = field(default_factory=list)
 
 
 class LLMError(Exception):
@@ -63,6 +67,7 @@ class LLMProvider(Protocol):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         on_text: TextCallback,
+        server_tools: list[dict[str, Any]] | None = None,
     ) -> TurnResult: ...
 
 
@@ -83,6 +88,7 @@ class ClaudeProvider:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         on_text: TextCallback,
+        server_tools: list[dict[str, Any]] | None = None,
     ) -> TurnResult:
         kwargs: dict[str, Any] = {
             "model": self.model,
@@ -93,8 +99,9 @@ class ClaudeProvider:
             # Caché automática del prefijo (herramientas + sistema + historial).
             "cache_control": {"type": "ephemeral"},
         }
-        if tools:
-            kwargs["tools"] = tools
+        all_tools = [*(server_tools or []), *tools]
+        if all_tools:
+            kwargs["tools"] = all_tools
         if self.model in _FALLBACK_MODELS:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
@@ -137,7 +144,8 @@ class ClaudeProvider:
             "cache_read_input_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
             "cache_creation_input_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
         }
-        return TurnResult(content, final.stop_reason, final.model, text, tool_uses, usage)
+        server_calls, sources = parse_server_activity(content)
+        return TurnResult(content, final.stop_reason, final.model, text, tool_uses, usage, server_calls, sources)
 
     async def list_models(self) -> list[dict[str, str]]:
         try:
@@ -160,3 +168,58 @@ class ClaudeProvider:
 def _is_missing_credentials(exc: TypeError) -> bool:
     # Sin clave ni perfil, el SDK falla al construir las cabeceras de autenticación.
     return "authentication" in str(exc).lower()
+
+
+WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 6}
+WEB_FETCH_TOOL = {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 6}
+
+
+def parse_server_activity(content: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Extrae las búsquedas/lecturas web y las fuentes citadas de los bloques de respuesta.
+
+    Un error del servidor llega como bloque de resultado con un objeto de error (no
+    como excepción): se informa como fallo, nunca como resultado exitoso.
+    """
+    calls: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for block in content:
+        kind = block.get("type")
+        if kind == "server_tool_use":
+            calls[block["id"]] = {"id": block["id"], "tool": block.get("name", ""), "input": block.get("input", {}),
+                                  "ok": None, "summary": "", "sources": []}
+            order.append(block["id"])
+        elif kind in ("web_search_tool_result", "web_fetch_tool_result"):
+            call = calls.get(block.get("tool_use_id", ""))
+            if call is None:
+                continue
+            result = block.get("content")
+            if kind == "web_search_tool_result":
+                if isinstance(result, list):
+                    found = [{"url": r.get("url", ""), "title": r.get("title", "")} for r in result
+                             if r.get("type") == "web_search_result"]
+                    call.update(ok=True, summary=f"{len(found)} resultados", sources=found)
+                else:
+                    code = (result or {}).get("error_code", "error")
+                    call.update(ok=False, summary=f"Búsqueda fallida ({code})")
+            else:
+                if isinstance(result, dict) and result.get("type") == "web_fetch_result":
+                    doc = result.get("content") or {}
+                    title = doc.get("title") or result.get("url", "")
+                    call.update(ok=True, summary=f"Leído: {title}"[:200],
+                                sources=[{"url": result.get("url", ""), "title": title}])
+                else:
+                    code = (result or {}).get("error_code", "error")
+                    call.update(ok=False, summary=f"No se pudo leer la página ({code})")
+
+    sources: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for block in content:
+        if block.get("type") != "text":
+            continue
+        for cit in block.get("citations") or []:
+            url = cit.get("url") or ""
+            title = cit.get("title") or cit.get("document_title") or url
+            if url and url not in seen:
+                seen.add(url)
+                sources.append({"url": url, "title": title})
+    return [calls[i] for i in order], sources

@@ -1,14 +1,29 @@
 """Herramientas de JARVIS agrupadas por agente."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from .base import AGENTS, Agent, Risk, Tool, ToolRegistry, ToolResult
 
+if TYPE_CHECKING:
+    from ..services import Services
 
-def build_registry() -> ToolRegistry:
-    """Registro con todas las herramientas implementadas hasta la fase actual."""
+
+def build_registry(services: Services | None = None) -> ToolRegistry:
+    """Registro con todas las herramientas implementadas.
+
+    Las herramientas que necesitan datos (memoria, tareas...) sólo se registran si se
+    pasan los servicios del núcleo.
+    """
     from . import system
 
     registry = ToolRegistry()
     system.register(registry)
+    if services is not None:
+        from . import memory
+
+        memory.register(registry, services)
     return registry
 
 

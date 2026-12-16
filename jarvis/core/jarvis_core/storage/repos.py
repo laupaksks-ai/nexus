@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -187,6 +188,41 @@ class UsageRepo:
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
+DEFAULT_AGENTS = {
+    "system": True,
+    "memory": True,
+    "productivity": True,
+    "computer": True,
+    "vision": True,
+    "research": True,
+    "developer": True,
+    "business": False,  # módulo opcional
+}
+
+DEFAULT_VOICE = {
+    "mode": "off",              # off | push | wake | continuous
+    "sensitivity": 0.5,         # 0..1: más alto = detecta voz más baja
+    "wake_word": "jarvis",
+    "stt_model": "small",       # tiny | base | small | medium (faster-whisper)
+    "tts_enabled": True,
+    "tts_voice": "",            # nombre de voz del sistema; vacío = primera en español
+    "tts_rate": 1.0,
+    "tts_volume": 0.9,
+    "speak_replies": "voice",   # voice (sólo si hablé) | always | never
+    "barge_in": True,           # hablar interrumpe la respuesta hablada
+}
+
+DEFAULT_ALLOWLIST = ("remember", "update_memory", "save_project", "add_task", "update_task")
+
+DEFAULT_VISION = {"max_width": 1568}
+
+DEFAULT_BUSINESS = {"currency": "ARS", "low_stock_alerts": True}
+
+VOICE_MODES = ("off", "push", "wake", "continuous")
+STT_MODELS = ("tiny", "base", "small", "medium")
+SPEAK_MODES = ("voice", "always", "never")
+_NAME = re.compile(r"^[a-z0-9_]{1,64}$")
+
 
 @dataclass
 class RuntimeSettings:
@@ -195,11 +231,21 @@ class RuntimeSettings:
     model: str = "claude-opus-5-5"
     effort: str = "medium"
     autonomy_level: int = 1
-    agents_enabled: dict[str, bool] = field(default_factory=lambda: {"system": True})
-    allowlist: list[str] = field(default_factory=list)  # herramientas 'action' sin confirmación en nivel 2
+    agents_enabled: dict[str, bool] = field(default_factory=lambda: dict(DEFAULT_AGENTS))
+    # herramientas 'action' sin confirmación en nivel 2 (por defecto: anotar en la memoria propia)
+    allowlist: list[str] = field(default_factory=lambda: list(DEFAULT_ALLOWLIST))
     blocklist: list[str] = field(default_factory=list)  # herramientas siempre bloqueadas
+    # herramientas que SIEMPRE piden permiso aunque sean de lectura (p. ej. capturas de pantalla)
+    confirmlist: list[str] = field(default_factory=lambda: ["capture_screen", "capture_window"])
+    allowed_roots: list[str] = field(default_factory=list)  # vacío = carpeta del usuario
+    apps: dict[str, str] = field(default_factory=dict)  # alias -> ruta o comando
+    commands: list[dict] = field(default_factory=list)  # comandos autorizados
+    memory_auto_recall: bool = True
     user_name: str = ""
     language: str = "es"
+    voice: dict = field(default_factory=lambda: dict(DEFAULT_VOICE))
+    vision: dict = field(default_factory=lambda: dict(DEFAULT_VISION))
+    business: dict = field(default_factory=lambda: dict(DEFAULT_BUSINESS))
 
     def validate(self) -> None:
         if not isinstance(self.model, str) or not self.model.startswith("claude-") or len(self.model) > 100:
@@ -210,16 +256,71 @@ class RuntimeSettings:
             raise ValueError("autonomy_level debe ser 1, 2 o 3")
         if self.language not in ("es", "en"):
             raise ValueError("language debe ser 'es' o 'en'")
-        if len(self.user_name) > 80:
+        if not isinstance(self.user_name, str) or len(self.user_name) > 80:
             raise ValueError("user_name demasiado largo")
-        for name in (*self.allowlist, *self.blocklist):
-            if not isinstance(name, str) or not name.replace("_", "").isalnum():
+        for name in (*self.allowlist, *self.blocklist, *self.confirmlist):
+            if not isinstance(name, str) or not _NAME.match(name):
                 raise ValueError(f"nombre de herramienta inválido: {name!r}")
         if not all(isinstance(k, str) and isinstance(v, bool) for k, v in self.agents_enabled.items()):
             raise ValueError("agents_enabled debe ser un objeto {agente: bool}")
+        if not isinstance(self.memory_auto_recall, bool):
+            raise ValueError("memory_auto_recall debe ser booleano")
+        if not isinstance(self.allowed_roots, list) or not all(
+            isinstance(r, str) and 0 < len(r) < 400 for r in self.allowed_roots
+        ):
+            raise ValueError("allowed_roots debe ser una lista de rutas")
+        if not isinstance(self.apps, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and 0 < len(k) <= 60 and 0 < len(v) < 400
+            for k, v in self.apps.items()
+        ):
+            raise ValueError("apps debe ser un objeto {alias: ruta}")
+        if not isinstance(self.commands, list) or len(self.commands) > 50:
+            raise ValueError("commands debe ser una lista (máximo 50)")
+        names = set()
+        for cmd in self.commands:
+            if not isinstance(cmd, dict) or not _NAME.match(str(cmd.get("name", ""))):
+                raise ValueError("cada comando necesita un 'name' en minúsculas sin espacios")
+            argv = cmd.get("argv")
+            if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
+                raise ValueError(f"comando {cmd.get('name')}: 'argv' debe ser una lista de textos")
+            if not isinstance(cmd.get("safe", False), bool) or not isinstance(cmd.get("description", ""), str):
+                raise ValueError(f"comando {cmd.get('name')}: 'safe' booleano y 'description' texto")
+            if cmd["name"] in names:
+                raise ValueError(f"comando duplicado: {cmd['name']}")
+            names.add(cmd["name"])
+        v = self.voice
+        if (
+            not isinstance(v, dict)
+            or v.get("mode") not in VOICE_MODES
+            or v.get("stt_model") not in STT_MODELS
+            or v.get("speak_replies") not in SPEAK_MODES
+            or not _unit(v.get("sensitivity"))
+            or not _unit(v.get("tts_volume"))
+            or not isinstance(v.get("tts_rate"), (int, float))
+            or not 0.5 <= v["tts_rate"] <= 2
+            or not isinstance(v.get("tts_enabled"), bool)
+            or not isinstance(v.get("barge_in"), bool)
+            or not isinstance(v.get("tts_voice"), str)
+            or not isinstance(v.get("wake_word"), str)
+            or not 2 <= len(v["wake_word"].strip()) <= 30
+        ):
+            raise ValueError("ajustes de voz inválidos")
+        mw = self.vision.get("max_width") if isinstance(self.vision, dict) else None
+        if not isinstance(mw, int) or not 640 <= mw <= 2560:
+            raise ValueError("vision.max_width debe estar entre 640 y 2560")
+        cur = self.business.get("currency") if isinstance(self.business, dict) else None
+        if not isinstance(cur, str) or not re.fullmatch(r"[A-Z]{3}", cur):
+            raise ValueError("business.currency debe ser un código ISO de 3 letras (ARS, USD...)")
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+def _unit(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 1
+
+
+_NESTED = ("agents_enabled", "voice", "vision", "business")
 
 
 class SettingsRepo:
@@ -234,21 +335,34 @@ class SettingsRepo:
         if not rows:
             return defaults
         stored = json.loads(rows[0]["value"])
-        known = {k: v for k, v in stored.items() if k in defaults.as_dict()}
-        merged = RuntimeSettings(**{**defaults.as_dict(), **known})
+        base = defaults.as_dict()
+        merged = {k: v for k, v in stored.items() if k in base}
+        for key in _NESTED:  # los valores nuevos de versiones posteriores conservan su predeterminado
+            if isinstance(merged.get(key), dict):
+                merged[key] = {**base[key], **merged[key]}
+        result = RuntimeSettings(**{**base, **merged})
         try:
-            merged.validate()
+            result.validate()
         except ValueError:
             return defaults
-        return merged
+        return result
 
     def update(self, patch: dict) -> RuntimeSettings:
+        if not isinstance(patch, dict):
+            raise ValueError("los ajustes deben ser un objeto")
         current = self.load().as_dict()
         unknown = set(patch) - set(current)
         if unknown:
             raise ValueError(f"ajustes desconocidos: {sorted(unknown)}")
-        if "agents_enabled" in patch and isinstance(patch["agents_enabled"], dict):
-            patch = {**patch, "agents_enabled": {**current["agents_enabled"], **patch["agents_enabled"]}}
+        patch = dict(patch)
+        for key in _NESTED:
+            if key in patch:
+                if not isinstance(patch[key], dict):
+                    raise ValueError(f"{key} debe ser un objeto")
+                extra = set(patch[key]) - set(current[key]) if key != "agents_enabled" else set()
+                if extra:
+                    raise ValueError(f"ajustes desconocidos en {key}: {sorted(extra)}")
+                patch[key] = {**current[key], **patch[key]}
         new = RuntimeSettings(**{**current, **patch})
         new.validate()
         self.db.execute(

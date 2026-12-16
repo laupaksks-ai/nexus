@@ -27,6 +27,16 @@ en la variable de entorno `JARVIS_SESSION_TOKEN`.
 | GET | `/api/system` | CPU, memoria, discos, batería, procesos principales |
 | GET | `/api/audit?limit=N` | registro de acciones |
 | GET | `/api/usage` | consumo de tokens por modelo y por día |
+| GET | `/api/memory?category=&q=` | recuerdos (con `q`: búsqueda híbrida), conteos por categoría y estado de la búsqueda semántica |
+| POST | `/api/memory` | `{content, category, tags?, importance?, project?, expires_in_days?}` — 422 si parece un secreto |
+| PUT / DELETE | `/api/memory/{id}` | corregir u olvidar un recuerdo |
+| GET / POST | `/api/projects` | lista / crea o actualiza por nombre `{name, path?, description?, status?}` |
+| DELETE | `/api/projects/{id}` | elimina el proyecto (tareas y recuerdos quedan sin proyecto) |
+| GET | `/api/tasks?include_done=&project=` | tareas pendientes (o todas) |
+| POST | `/api/tasks` | `{title, notes?, due?, priority?, project?}` (`due`: `AAAA-MM-DD[THH:MM]` hora local) |
+| PUT / DELETE | `/api/tasks/{id}` | modificar (incluye `done`) o eliminar |
+
+Todos los cambios hechos desde la interfaz quedan en la auditoría.
 
 ## WebSocket
 
@@ -50,12 +60,15 @@ Mensajes JSON con campo `type`.
 { "type": "assistant_delta", "conversation_id": "…", "text": "…" }
 { "type": "tool_call", "call_id": "…", "tool": "get_system_status", "agent": "system",
   "input": { … }, "decision": "allowed" | "confirm" | "denied" | "blocked", "reason": "…" }
-{ "type": "tool_result", "call_id": "…", "ok": true, "summary": "…" }
+{ "type": "tool_result", "call_id": "…", "ok": true, "summary": "…",
+  "preview": "data:image/jpeg;base64,…",          // opcional: lo que JARVIS vio (capturas)
+  "sources": [{ "url": "https://…", "title": "…" }] } // opcional: búsquedas web
 { "type": "confirm_request", "request_id": "…", "tool": "…", "agent": "…",
   "description": "…", "input": { … }, "risk": "action" | "sensitive", "timeout_s": 120 }
 { "type": "confirm_closed", "request_id": "…" }   // respondida, vencida o cancelada
 { "type": "assistant_done", "conversation_id": "…", "stop_reason": "end_turn",
-  "usage": { "input_tokens": 0, "output_tokens": 0 } }
+  "usage": { "input_tokens": 0, "output_tokens": 0 },
+  "sources": [{ "url": "https://…", "title": "…" }] }  // fuentes citadas en el turno
 { "type": "error", "code": "not_configured" | "auth" | "rate_limit" | "network" | "api" | "refusal" | "max_rounds"
             | "busy" | "cancelled" | "bad_request" | "internal",
   "message": "…" }

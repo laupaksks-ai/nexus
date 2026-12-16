@@ -41,13 +41,13 @@ AGENTS: dict[str, Agent] = {
     a.id: a
     for a in (
         Agent("system", "System", "Estado del equipo, fecha y hora, procesos", 3),
-        Agent("memory", "Memory", "Recuerdos, preferencias y proyectos", 5),
-        Agent("computer", "Computer", "Aplicaciones, ventanas, archivos, teclado y mouse", 6),
-        Agent("vision", "Vision", "Captura y análisis de pantalla", 7),
-        Agent("research", "Research", "Investigación web con fuentes", 8),
-        Agent("developer", "Developer", "Asistencia de programación", 8),
-        Agent("productivity", "Productivity", "Rutinas y tareas programadas", 9),
-        Agent("business", "Business", "Gestión empresarial", 10),
+        Agent("memory", "Memory", "Recuerdos, preferencias, decisiones y proyectos", 5),
+        Agent("productivity", "Productivity", "Tareas pendientes, rutinas y tareas programadas", 5),
+        Agent("computer", "Computer", "Aplicaciones, ventanas, archivos, teclado, mouse y volumen", 6),
+        Agent("vision", "Vision", "Captura y análisis de pantalla e imágenes", 7),
+        Agent("research", "Research", "Investigación web con fuentes e informes", 8),
+        Agent("developer", "Developer", "Asistencia de programación sobre tus proyectos", 8),
+        Agent("business", "Business", "Ingresos, egresos, stock, clientes y reparaciones", 10),
     )
 }
 
@@ -57,6 +57,10 @@ class ToolResult:
     ok: bool
     content: str  # texto que recibe Claude (JSON o texto)
     summary: str  # resumen corto para la interfaz y la auditoría
+    # Imágenes que recibe Claude: [{"media_type": "image/jpeg", "data": <base64>}]
+    images: list[dict[str, str]] = field(default_factory=list)
+    # Miniatura (data URL) que la interfaz muestra al usuario: lo que JARVIS vio, visible.
+    preview: str | None = None
 
     @classmethod
     def error(cls, message: str) -> ToolResult:

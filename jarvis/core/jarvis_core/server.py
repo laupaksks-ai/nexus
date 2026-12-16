@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -20,8 +21,12 @@ from .brain.coordinator import Coordinator, ProviderFactory
 from .brain.llm import ClaudeProvider, LLMError
 from .config import Config
 from .credentials import CredentialStore, CredentialStoreError
+from .memory.context import make_context_provider
+from .memory.store import CATEGORIES, MemoryValidationError
+from .security.secrets_guard import SecretRejected
+from .services import Services
 from .storage.db import Database
-from .storage.repos import AuditRepo, ConversationRepo, RuntimeSettings, SettingsRepo, UsageRepo
+from .storage.repos import RuntimeSettings
 from .tools import AGENTS, build_registry
 from .tools.base import ToolRegistry
 from .tools.system import system_snapshot
@@ -39,6 +44,40 @@ class ApiKeyBody(BaseModel):
     api_key: str
 
 
+class Hub:
+    """Conexiones WebSocket abiertas: para avisos que no pertenecen a un turno propio
+    (rutinas en segundo plano, cambios de datos, notificaciones)."""
+
+    def __init__(self) -> None:
+        self._clients: dict[object, Any] = {}
+
+    def add(self, owner: object, emit: Any) -> None:
+        self._clients[owner] = emit
+
+    def remove(self, owner: object) -> None:
+        self._clients.pop(owner, None)
+
+    @property
+    def connected(self) -> int:
+        return len(self._clients)
+
+    async def broadcast(self, event: dict[str, Any], *, exclude: object | None = None) -> None:
+        for owner, emit in list(self._clients.items()):
+            if owner is exclude:
+                continue
+            try:
+                await emit(event)
+            except Exception:  # noqa: BLE001 — una interfaz caída no afecta a las demás
+                log.debug("No se pudo avisar a una conexión")
+
+
+def _bad_request(exc: Exception) -> HTTPException:
+    return HTTPException(422, str(exc))
+
+
+_DATA_ERRORS = (MemoryValidationError, SecretRejected)
+
+
 def create_app(
     config: Config,
     token: str,
@@ -47,25 +86,58 @@ def create_app(
     credentials: CredentialStore | None = None,
     provider_factory: ProviderFactory | None = None,
     registry: ToolRegistry | None = None,
+    services: Services | None = None,
+    embedder: Any = "default",
 ) -> FastAPI:
     if len(token) < 16:
         raise ValueError("El token de sesión debe tener al menos 16 caracteres")
 
-    db = db or Database(config.db_path)
+    services = services or Services.create(config, db, embedder=embedder)
     credentials = credentials or CredentialStore()
-    registry = registry or build_registry()
+    registry = registry or build_registry(services)
     provider_factory = provider_factory or default_provider_factory
     conversations, audit, usage, settings_repo = (
-        ConversationRepo(db), AuditRepo(db), UsageRepo(db), SettingsRepo(db))
+        services.conversations, services.audit, services.usage, services.settings)
+    memory = services.memory
+    hub = Hub()
     coordinator = Coordinator(
         conversations=conversations, audit=audit, usage=usage, settings=settings_repo,
         registry=registry, credentials=credentials, provider_factory=provider_factory,
+        context_provider=make_context_provider(memory),
         confirmation_timeout_s=config.confirmation_timeout_s, max_tool_rounds=config.max_tool_rounds,
     )
+    background: set[asyncio.Task] = set()
 
-    app = FastAPI(title="JARVIS CORE", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    async def maintenance() -> None:
+        """Embeddings pendientes al arrancar y liberación del modelo si no se usa."""
+        try:
+            await asyncio.to_thread(memory.embed_missing)
+            while True:
+                await asyncio.sleep(60)
+                unload = getattr(memory.embedder, "maybe_unload", None)
+                if unload is not None:
+                    await asyncio.to_thread(unload)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            log.exception("Mantenimiento de la memoria detenido")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if memory.embedder is not None:
+            task = asyncio.create_task(maintenance())
+            background.add(task)
+        yield
+        for task in background:
+            task.cancel()
+        coordinator.stop()
+
+    app = FastAPI(title="JARVIS CORE", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.coordinator = coordinator
-    app.state.db = db
+    app.state.services = services
+    app.state.hub = hub
+    app.state.db = services.db
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.allowed_origins),
@@ -207,6 +279,110 @@ def create_app(
     def get_usage(days: int = Query(30, ge=1, le=365)) -> dict:
         return usage.summary(days)
 
+    # ---------------------------------------------------------------- memoria
+
+    def audited(event: str, **kw: Any) -> None:
+        audit.record(event, decision="allowed", reason="Cambio desde la interfaz", **kw)
+
+    @app.get("/api/memory", dependencies=auth)
+    def memory_list(category: str | None = None, q: str | None = Query(None, max_length=500),
+                    limit: int = Query(200, ge=1, le=1000)) -> dict:
+        try:
+            if q:
+                hits = memory.search(q, limit=min(limit, 50), category=category, touch=False)
+                items = [{**h.memory, "score": h.score, "semantic": h.semantic} for h in hits]
+            else:
+                items = memory.list(category=category, limit=limit)
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        return {"memories": items, "counts": memory.counts(), "categories": CATEGORIES, "status": memory.status()}
+
+    @app.post("/api/memory", dependencies=auth)
+    def memory_create(body: dict[str, Any]) -> dict:
+        try:
+            m = memory.add(str(body.get("content", "")), str(body.get("category", "")), tags=body.get("tags"),
+                           importance=body.get("importance", 3), source="user", project=body.get("project") or None,
+                           expires_in_days=body.get("expires_in_days"))
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("memory_created", tool="memory", input={"id": m.get("id"), "category": m.get("category")})
+        return m
+
+    @app.put("/api/memory/{memory_id}", dependencies=auth)
+    def memory_update(memory_id: int, body: dict[str, Any]) -> dict:
+        allowed = {k: body[k] for k in ("content", "category", "tags", "importance", "project") if k in body}
+        if "project" in allowed and not allowed["project"]:
+            allowed["project"] = None
+        try:
+            m = memory.update(memory_id, **allowed)
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("memory_updated", tool="memory", input={"id": memory_id, "fields": sorted(allowed)})
+        return m
+
+    @app.delete("/api/memory/{memory_id}", dependencies=auth)
+    def memory_delete(memory_id: int) -> dict:
+        if not memory.delete(memory_id):
+            raise HTTPException(404, "Recuerdo inexistente")
+        audited("memory_deleted", tool="memory", input={"id": memory_id})
+        return {"deleted": True}
+
+    @app.get("/api/projects", dependencies=auth)
+    def projects_list() -> dict:
+        return {"projects": memory.projects()}
+
+    @app.post("/api/projects", dependencies=auth)
+    def projects_upsert(body: dict[str, Any]) -> dict:
+        try:
+            p = memory.upsert_project(str(body.get("name", "")), path=body.get("path") or None,
+                                      description=body.get("description"), status=body.get("status"))
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("project_saved", tool="projects", input={"id": p.get("id"), "name": p.get("name")})
+        return p
+
+    @app.delete("/api/projects/{project_id}", dependencies=auth)
+    def projects_delete(project_id: int) -> dict:
+        if not memory.delete_project(project_id):
+            raise HTTPException(404, "Proyecto inexistente")
+        audited("project_deleted", tool="projects", input={"id": project_id})
+        return {"deleted": True}
+
+    @app.get("/api/tasks", dependencies=auth)
+    def tasks_list(include_done: bool = False, project: str | None = None) -> dict:
+        return {"tasks": memory.tasks(include_done=include_done, project=project, limit=500)}
+
+    @app.post("/api/tasks", dependencies=auth)
+    def tasks_create(body: dict[str, Any]) -> dict:
+        try:
+            t = memory.add_task(str(body.get("title", "")), notes=str(body.get("notes") or ""),
+                                due=body.get("due") or None, priority=body.get("priority", 2),
+                                project=body.get("project") or None)
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("task_created", tool="tasks", input={"id": t.get("id")})
+        return t
+
+    @app.put("/api/tasks/{task_id}", dependencies=auth)
+    def tasks_update(task_id: int, body: dict[str, Any]) -> dict:
+        allowed = {k: body[k] for k in ("title", "notes", "due", "priority", "project", "done") if k in body}
+        for k in ("due", "project"):
+            if k in allowed and not allowed[k]:
+                allowed[k] = None
+        try:
+            t = memory.update_task(task_id, **allowed)
+        except _DATA_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("task_updated", tool="tasks", input={"id": task_id, "fields": sorted(allowed)})
+        return t
+
+    @app.delete("/api/tasks/{task_id}", dependencies=auth)
+    def tasks_delete(task_id: int) -> dict:
+        if not memory.delete_task(task_id):
+            raise HTTPException(404, "Tarea inexistente")
+        audited("task_deleted", tool="tasks", input={"id": task_id})
+        return {"deleted": True}
+
     # ---------------------------------------------------------------- WebSocket
 
     @app.websocket("/ws")
@@ -223,6 +399,7 @@ def create_app(
                 await ws.send_json(event)
 
         await emit({"type": "hello", "protocol": PROTOCOL_VERSION, "state": state_payload()})
+        hub.add(owner, emit)
         try:
             while True:
                 msg = await ws.receive_json()
@@ -254,7 +431,10 @@ def create_app(
         except Exception:  # JSON inválido u otro fallo de la conexión
             log.exception("Conexión WebSocket cerrada por error")
         finally:
-            # Sin interfaz nadie puede confirmar ni detener: se cancela el turno de esta conexión.
-            coordinator.stop(owner)
+            hub.remove(owner)
+            # Sin interfaz nadie puede confirmar ni detener: se cancela el turno de esta conexión
+            # (las rutinas en segundo plano siguen: otra interfaz puede controlarlas).
+            if coordinator.owned_by(owner):
+                coordinator.stop(owner)
 
     return app

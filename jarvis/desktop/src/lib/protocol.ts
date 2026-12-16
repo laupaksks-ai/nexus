@@ -29,6 +29,26 @@ export interface StatePayload {
   tools: ToolInfo[];
 }
 
+export interface VoiceSettings {
+  mode: "off" | "push" | "wake" | "continuous";
+  sensitivity: number;
+  wake_word: string;
+  stt_model: "tiny" | "base" | "small" | "medium";
+  tts_enabled: boolean;
+  tts_voice: string;
+  tts_rate: number;
+  tts_volume: number;
+  speak_replies: "voice" | "always" | "never";
+  barge_in: boolean;
+}
+
+export interface AuthorizedCommand {
+  name: string;
+  argv: string[];
+  safe: boolean;
+  description: string;
+}
+
 export interface RuntimeSettings {
   model: string;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
@@ -36,8 +56,21 @@ export interface RuntimeSettings {
   agents_enabled: Record<string, boolean>;
   allowlist: string[];
   blocklist: string[];
+  confirmlist: string[];
+  allowed_roots: string[];
+  apps: Record<string, string>;
+  commands: AuthorizedCommand[];
+  memory_auto_recall: boolean;
   user_name: string;
   language: "es" | "en";
+  voice: VoiceSettings;
+  vision: { max_width: number };
+  business: { currency: string; low_stock_alerts: boolean };
+}
+
+export interface Source {
+  url: string;
+  title: string;
 }
 
 export type ServerEvent =
@@ -54,7 +87,7 @@ export type ServerEvent =
       decision: Decision;
       reason: string;
     }
-  | { type: "tool_result"; call_id: string; ok: boolean; summary: string }
+  | { type: "tool_result"; call_id: string; ok: boolean; summary: string; preview?: string; sources?: Source[] }
   | {
       type: "confirm_request";
       request_id: string;
@@ -71,6 +104,7 @@ export type ServerEvent =
       conversation_id: string;
       stop_reason: string | null;
       usage: Record<string, number>;
+      sources?: Source[];
     }
   | { type: "error"; code: string; message: string }
   | { type: "pong" };

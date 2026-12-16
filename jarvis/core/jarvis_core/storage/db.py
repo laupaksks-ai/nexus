@@ -64,6 +64,146 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     );
     """,
+    # 2 — Fase 5: memoria (FTS5 + vectores), proyectos y tareas
+    """
+    CREATE TABLE projects (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        path        TEXT,
+        description TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'done')),
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    );
+
+    CREATE TABLE memories (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        category    TEXT NOT NULL,
+        content     TEXT NOT NULL,
+        tags        TEXT NOT NULL DEFAULT '',
+        importance  INTEGER NOT NULL DEFAULT 3 CHECK (importance BETWEEN 1 AND 5),
+        source      TEXT NOT NULL DEFAULT 'user',
+        project_id  INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        embedding   BLOB,
+        expires_at  TEXT,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        last_used_at TEXT
+    );
+    CREATE INDEX idx_memories_category ON memories(category);
+
+    CREATE VIRTUAL TABLE memories_fts USING fts5(
+        content, tags, content='memories', content_rowid='id',
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+        INSERT INTO memories_fts(rowid, content, tags) VALUES (new.id, new.content, new.tags);
+    END;
+    CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.id, old.content, old.tags);
+    END;
+    CREATE TRIGGER memories_au AFTER UPDATE OF content, tags ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.id, old.content, old.tags);
+        INSERT INTO memories_fts(rowid, content, tags) VALUES (new.id, new.content, new.tags);
+    END;
+
+    CREATE TABLE tasks (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        title        TEXT NOT NULL,
+        notes        TEXT NOT NULL DEFAULT '',
+        due          TEXT,
+        priority     INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3),
+        done         INTEGER NOT NULL DEFAULT 0,
+        project_id   INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        created_at   TEXT NOT NULL,
+        completed_at TEXT
+    );
+    CREATE INDEX idx_tasks_open ON tasks(done, due);
+    """,
+    # 3 — Fase 9: automatizaciones
+    """
+    CREATE TABLE routines (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        prompt      TEXT NOT NULL,
+        schedule    TEXT NOT NULL,       -- JSON, ver automation/schedule.py
+        enabled     INTEGER NOT NULL DEFAULT 1,
+        notify      INTEGER NOT NULL DEFAULT 1,
+        next_run_at TEXT,
+        last_run_at TEXT,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    );
+    CREATE TABLE routine_runs (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        routine_id      INTEGER REFERENCES routines(id) ON DELETE CASCADE,
+        trigger         TEXT NOT NULL,   -- schedule | manual
+        status          TEXT NOT NULL,   -- running | done | error | cancelled | skipped
+        conversation_id TEXT,
+        summary         TEXT,
+        started_at      TEXT NOT NULL,
+        finished_at     TEXT
+    );
+    CREATE INDEX idx_routine_runs ON routine_runs(routine_id, id);
+    """,
+    # 4 — Fase 10: gestión empresarial (importes en centavos)
+    """
+    CREATE TABLE clients (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        phone      TEXT NOT NULL DEFAULT '',
+        email      TEXT NOT NULL DEFAULT '',
+        notes      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_clients_name ON clients(name COLLATE NOCASE);
+
+    CREATE TABLE products (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        sku        TEXT NOT NULL DEFAULT '',
+        stock      INTEGER NOT NULL DEFAULT 0,
+        min_stock  INTEGER NOT NULL DEFAULT 0,
+        cost_cents INTEGER,
+        price_cents INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE stock_movements (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        delta      INTEGER NOT NULL,
+        reason     TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE repairs (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id    INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        device       TEXT NOT NULL,
+        issue        TEXT NOT NULL,
+        price_cents  INTEGER NOT NULL DEFAULT 0,
+        status       TEXT NOT NULL DEFAULT 'received'
+                     CHECK (status IN ('received', 'in_progress', 'ready', 'delivered', 'cancelled')),
+        notes        TEXT NOT NULL DEFAULT '',
+        received_at  TEXT NOT NULL,
+        delivered_at TEXT
+    );
+
+    CREATE TABLE transactions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind         TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        currency     TEXT NOT NULL,
+        category     TEXT NOT NULL DEFAULT '',
+        description  TEXT NOT NULL,
+        client_id    INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        repair_id    INTEGER REFERENCES repairs(id) ON DELETE SET NULL,
+        occurred_on  TEXT NOT NULL,      -- fecha local AAAA-MM-DD
+        created_at   TEXT NOT NULL
+    );
+    CREATE INDEX idx_transactions_date ON transactions(occurred_on);
+    """,
 ]
 
 
@@ -87,14 +227,12 @@ class Database:
         with self._lock:
             current = self._conn.execute("PRAGMA user_version").fetchone()[0]
             for version, script in enumerate(MIGRATIONS[current:], start=current + 1):
-                self._conn.execute("BEGIN")
+                # executescript admite triggers (BEGIN ... END) que un split por ';' rompería.
                 try:
-                    for statement in filter(str.strip, script.split(";")):
-                        self._conn.execute(statement)
-                    self._conn.execute(f"PRAGMA user_version = {version}")
-                    self._conn.execute("COMMIT")
+                    self._conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {version};\nCOMMIT;")
                 except Exception:
-                    self._conn.execute("ROLLBACK")
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
                     raise
             return self._conn.execute("PRAGMA user_version").fetchone()[0]
 
