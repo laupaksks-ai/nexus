@@ -103,12 +103,14 @@ class Coordinator:
         return self.busy and self._owner is SCHEDULER
 
     def start_turn(
-        self, *, owner: object, conversation_id: str | None, text: str, emit: Emit, title: str | None = None
+        self, *, owner: object, conversation_id: str | None, text: str, emit: Emit, title: str | None = None,
+        note: str | None = None,
     ) -> asyncio.Task[TurnOutcome]:
+        """Inicia un turno. ``note`` es contexto para Claude que no se muestra como texto del usuario."""
         if self.busy:
             raise RuntimeError("busy")
         self._owner = owner
-        self._task = asyncio.create_task(self._run_turn(conversation_id, text, emit, title))
+        self._task = asyncio.create_task(self._run_turn(conversation_id, text, emit, title, note))
         return self._task
 
     def _may_control(self, owner: object, turn_owner: object) -> bool:
@@ -146,7 +148,9 @@ class Coordinator:
             return []
         return [t for t in (WEB_SEARCH_TOOL, WEB_FETCH_TOOL) if t["name"] not in settings.blocklist]
 
-    async def _run_turn(self, conversation_id: str | None, text: str, emit: Emit, title: str | None) -> TurnOutcome:
+    async def _run_turn(
+        self, conversation_id: str | None, text: str, emit: Emit, title: str | None, note: str | None = None
+    ) -> TurnOutcome:
         outcome = TurnOutcome()
         conv_id: str | None = None
         pending_assistant: TurnResult | None = None
@@ -164,6 +168,8 @@ class Coordinator:
             outcome.conversation_id = conv_id
 
             user_content: list[dict[str, Any]] = [{"type": "text", "text": text}]
+            if note:
+                user_content.append({"type": "text", "text": note})
             if self.context_provider is not None:
                 try:
                     # Puede cargar el modelo de embeddings: fuera del bucle de eventos.

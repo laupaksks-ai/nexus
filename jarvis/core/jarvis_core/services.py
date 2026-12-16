@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .automation.store import RoutineStore
 from .config import Config
 from .memory.store import MemoryStore
 from .storage.db import Database
@@ -25,6 +26,7 @@ class Services:
     audit: AuditRepo
     usage: UsageRepo
     settings: SettingsRepo
+    routines: RoutineStore
     # Módulos opcionales que se agregan en fases posteriores (automatización, negocio...).
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -43,4 +45,5 @@ class Services:
             audit=AuditRepo(db),
             usage=UsageRepo(db),
             settings=SettingsRepo(db),
+            routines=RoutineStore(db),
         )

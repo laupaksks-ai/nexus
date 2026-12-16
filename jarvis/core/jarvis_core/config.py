@@ -48,6 +48,7 @@ class Config:
     log_level: str = "INFO"
     confirmation_timeout_s: int = 120
     max_tool_rounds: int = 20
+    scheduler_poll_s: float = 30
     allowed_origins: tuple[str, ...] = field(
         default_factory=lambda: ("http://localhost:5173", "http://127.0.0.1:5173", "app://jarvis", "null")
     )

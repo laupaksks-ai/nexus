@@ -35,6 +35,14 @@ en la variable de entorno `JARVIS_SESSION_TOKEN`.
 | GET | `/api/tasks?include_done=&project=` | tareas pendientes (o todas) |
 | POST | `/api/tasks` | `{title, notes?, due?, priority?, project?}` (`due`: `AAAA-MM-DD[THH:MM]` hora local) |
 | PUT / DELETE | `/api/tasks/{id}` | modificar (incluye `done`) o eliminar |
+| GET / POST | `/api/routines` | rutinas (con la que corre ahora) / crear `{name, prompt, schedule, notify?, enabled?}` |
+| PUT / DELETE | `/api/routines/{id}` | modificar, pausar (`enabled: false`) o eliminar (409 si está corriendo) |
+| POST | `/api/routines/{id}/run` | ejecutar ahora (409 si JARVIS está ocupado) |
+| GET | `/api/routines/runs?routine_id=&limit=` | historial de ejecuciones |
+
+Horarios (`schedule`, hora local): `{type:"once", at:"AAAA-MM-DDTHH:MM"}`,
+`{type:"daily", time:"HH:MM", days:[0..6]}` (0 = lunes), `{type:"monthly", day:1..28,
+time}` y `{type:"interval", minutes:15..10080}`.
 
 Todos los cambios hechos desde la interfaz quedan en la auditoría.
 
@@ -72,6 +80,19 @@ Mensajes JSON con campo `type`.
 { "type": "error", "code": "not_configured" | "auth" | "rate_limit" | "network" | "api" | "refusal" | "max_rounds"
             | "busy" | "cancelled" | "bad_request" | "internal",
   "message": "…" }
+```
+
+**Rutinas en segundo plano**: los eventos de un turno de rutina llegan a todas las
+interfaces con `"background": true, "routine": "<nombre>"`; no pertenecen al chat
+abierto. Cualquier interfaz puede responder sus `confirm_request` o detenerlo con
+`stop`. Además:
+
+```jsonc
+{ "type": "routine_run", "notify": true,
+  "run": { "id": 1, "routine": "Resumen", "trigger": "schedule" | "manual",
+           "status": "done" | "error" | "cancelled" | "refused" | "skipped",
+           "summary": "…", "conversation_id": "…", "started_at": "…", "finished_at": "…" } }
+{ "type": "notification", "kind": "task", "title": "Recordatorio", "body": "Pagar la luz", "task_id": 3 }
 ```
 
 Un único turno a la vez: si llega `user_message` mientras otro turno está activo, el

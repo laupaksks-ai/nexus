@@ -17,6 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import PROTOCOL_VERSION, __version__
+from .automation import RoutineError, ScheduleError
+from .automation.scheduler import Scheduler
 from .brain.coordinator import Coordinator, ProviderFactory
 from .brain.llm import ClaudeProvider, LLMError
 from .config import Config
@@ -107,6 +109,8 @@ def create_app(
         confirmation_timeout_s=config.confirmation_timeout_s, max_tool_rounds=config.max_tool_rounds,
     )
     background: set[asyncio.Task] = set()
+    routines = services.routines
+    scheduler = Scheduler(routines, coordinator, hub.broadcast, poll_s=config.scheduler_poll_s)
 
     async def maintenance() -> None:
         """Embeddings pendientes al arrancar y liberación del modelo si no se usa."""
@@ -125,8 +129,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         if memory.embedder is not None:
-            task = asyncio.create_task(maintenance())
-            background.add(task)
+            background.add(asyncio.create_task(maintenance()))
+        background.add(asyncio.create_task(scheduler.loop()))
         yield
         for task in background:
             task.cancel()
@@ -137,6 +141,7 @@ def create_app(
     app.state.coordinator = coordinator
     app.state.services = services
     app.state.hub = hub
+    app.state.scheduler = scheduler
     app.state.db = services.db
     app.add_middleware(
         CORSMiddleware,
@@ -162,6 +167,7 @@ def create_app(
             "llm": {"provider": "anthropic", "model": settings.model, **credentials.status().as_dict()},
             "autonomy_level": settings.autonomy_level,
             "busy": coordinator.busy,
+            "routine": scheduler.current,
             "status": coordinator.state,
             "agents": [
                 {"id": a.id, "name": a.name, "description": a.description, "phase": a.phase,
@@ -383,6 +389,64 @@ def create_app(
         audited("task_deleted", tool="tasks", input={"id": task_id})
         return {"deleted": True}
 
+    # ---------------------------------------------------------------- automatizaciones
+
+    _ROUTINE_ERRORS = (RoutineError, ScheduleError, SecretRejected)
+
+    def routine_or_404(routine_id: int) -> dict[str, Any]:
+        r = routines.get(routine_id)
+        if r is None:
+            raise HTTPException(404, "Rutina inexistente")
+        return r
+
+    @app.get("/api/routines", dependencies=auth)
+    def routines_list() -> dict:
+        return {"routines": routines.list(), "running": scheduler.current}
+
+    @app.post("/api/routines", dependencies=auth)
+    def routines_create(body: dict[str, Any]) -> dict:
+        try:
+            r = routines.add(body.get("name", ""), body.get("prompt", ""), body.get("schedule"),
+                             enabled=body.get("enabled", True) is not False, notify=body.get("notify", True) is not False)
+        except _ROUTINE_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("routine_created", tool="routines", input={"id": r["id"], "name": r["name"]})
+        return r
+
+    @app.put("/api/routines/{routine_id}", dependencies=auth)
+    def routines_update(routine_id: int, body: dict[str, Any]) -> dict:
+        routine_or_404(routine_id)
+        changes = {k: body[k] for k in ("name", "prompt", "schedule", "enabled", "notify") if k in body}
+        try:
+            r = routines.update(routine_id, **changes)
+        except _ROUTINE_ERRORS as exc:
+            raise _bad_request(exc) from exc
+        audited("routine_updated", tool="routines", input={"id": routine_id, "fields": sorted(changes)})
+        return r
+
+    @app.delete("/api/routines/{routine_id}", dependencies=auth)
+    def routines_delete(routine_id: int) -> dict:
+        if scheduler.current and scheduler.current["routine_id"] == routine_id:
+            raise HTTPException(409, "La rutina se está ejecutando: detenla primero")
+        if not routines.delete(routine_id):
+            raise HTTPException(404, "Rutina inexistente")
+        audited("routine_deleted", tool="routines", input={"id": routine_id})
+        return {"deleted": True}
+
+    @app.post("/api/routines/{routine_id}/run", dependencies=auth)
+    async def routines_run(routine_id: int) -> dict:
+        r = routine_or_404(routine_id)
+        try:
+            scheduler.start(r, "manual")
+        except RuntimeError as exc:
+            raise HTTPException(409, "JARVIS está ocupado con otra tarea") from exc
+        audited("routine_run", tool="routines", input={"id": routine_id})
+        return {"started": True, "running": scheduler.current}
+
+    @app.get("/api/routines/runs", dependencies=auth)
+    def routines_runs(routine_id: int | None = None, limit: int = Query(50, ge=1, le=500)) -> dict:
+        return {"runs": routines.runs(routine_id, limit=limit)}
+
     # ---------------------------------------------------------------- WebSocket
 
     @app.websocket("/ws")
@@ -417,7 +481,10 @@ def create_app(
                         coordinator.start_turn(owner=owner, conversation_id=conv if isinstance(conv, str) else None,
                                                text=text, emit=emit)
                     except RuntimeError:
-                        await emit({"type": "error", "code": "busy", "message": "Estoy terminando otra tarea."})
+                        running = scheduler.current
+                        msg_busy = (f"Estoy ejecutando la rutina «{running['name']}»; puedes esperar o detenerla."
+                                    if running else "Estoy terminando otra tarea.")
+                        await emit({"type": "error", "code": "busy", "message": msg_busy})
                 elif kind == "confirm_response":
                     coordinator.resolve_confirmation(owner, str(msg.get("request_id", "")), msg.get("approved") is True)
                 elif kind == "stop":

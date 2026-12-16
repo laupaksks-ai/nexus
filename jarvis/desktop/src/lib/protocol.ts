@@ -25,6 +25,7 @@ export interface StatePayload {
   autonomy_level: 1 | 2 | 3;
   busy: boolean;
   status: CoreState;
+  routine: RunningRoutine | null;
   agents: AgentInfo[];
   tools: ToolInfo[];
 }
@@ -73,8 +74,33 @@ export interface Source {
   title: string;
 }
 
-export type ServerEvent =
-  | { type: "hello"; protocol: number; state: StatePayload }
+export interface RunningRoutine {
+  routine_id: number;
+  name: string;
+  run_id: number;
+}
+
+export type RunStatus = "running" | "done" | "error" | "cancelled" | "refused" | "skipped";
+
+export interface RoutineRun {
+  id: number;
+  routine_id: number | null;
+  routine: string | null;
+  trigger: "schedule" | "manual";
+  status: RunStatus;
+  conversation_id: string | null;
+  summary: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+// Los eventos de un turno de rutina llegan a todas las interfaces con estas marcas.
+export interface BackgroundMark {
+  background?: boolean;
+  routine?: string;
+}
+
+type TurnEvent =
   | { type: "status"; state: CoreState }
   | { type: "conversation"; conversation_id: string; title: string }
   | { type: "assistant_delta"; conversation_id: string; text: string }
@@ -106,7 +132,13 @@ export type ServerEvent =
       usage: Record<string, number>;
       sources?: Source[];
     }
-  | { type: "error"; code: string; message: string }
+  | { type: "error"; code: string; message: string };
+
+export type ServerEvent =
+  | { type: "hello"; protocol: number; state: StatePayload }
+  | (TurnEvent & BackgroundMark)
+  | { type: "routine_run"; run: RoutineRun; notify: boolean }
+  | { type: "notification"; kind: "task"; title: string; body: string; task_id: number }
   | { type: "pong" };
 
 export type ClientMessage =

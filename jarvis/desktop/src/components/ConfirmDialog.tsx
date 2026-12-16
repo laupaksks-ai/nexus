@@ -30,6 +30,7 @@ export function ConfirmDialog() {
           <ShieldAlert size={26} strokeWidth={1.5} />
         </div>
         <h2 id="confirm-title">Autorización requerida</h2>
+        {pending.routine && <p className="modal-routine">Pedida por la rutina programada «{pending.routine}»</p>}
         <p className="modal-desc">{pending.description}</p>
         <dl className="modal-meta">
           <dt>Herramienta</dt>

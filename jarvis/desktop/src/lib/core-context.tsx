@@ -5,6 +5,7 @@ import { Api } from "./api";
 import { bridge, resolveConnection } from "./bridge";
 import { chatReducer, initialChat, type ChatState } from "./chat";
 import type { ServerEvent, StatePayload } from "./protocol";
+import { notify, runNotification } from "./notify";
 import { CoreSocket, type SocketStatus } from "./socket";
 
 export type Link = "booting" | "connecting" | "online" | "offline";
@@ -22,6 +23,8 @@ interface CoreContextValue {
   newConversation: () => void;
   openConversation: (id: string) => Promise<void>;
   restartCore: (() => Promise<void>) | null;
+  // Cambia cada vez que termina una rutina (las vistas lo usan para recargar).
+  routineTick: number;
 }
 
 const CoreContext = createContext<CoreContextValue | null>(null);
@@ -36,6 +39,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   const chatRef = useRef(chat);
   chatRef.current = chat;
   const [attempt, setAttempt] = useState(0);
+  const [routineTick, setRoutineTick] = useState(0);
 
   // Conexión: espera a que el proceso principal declare el núcleo listo.
   useEffect(() => {
@@ -59,6 +63,14 @@ export function CoreProvider({ children }: { children: ReactNode }) {
         wsUrl,
         (event: ServerEvent) => {
           if (event.type === "hello") setState(event.state);
+          if (event.type === "routine_run") {
+            setRoutineTick((n) => n + 1);
+            if (event.notify) {
+              const n = runNotification(event.run);
+              notify(n.title, n.body);
+            }
+          }
+          if (event.type === "notification") notify(event.title, event.body);
           dispatch({ type: "event", event });
         },
         (status: SocketStatus) => {
@@ -145,6 +157,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     newConversation,
     openConversation,
     restartCore,
+    routineTick,
   };
   return <CoreContext.Provider value={value}>{children}</CoreContext.Provider>;
 }

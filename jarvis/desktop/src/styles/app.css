@@ -1941,3 +1941,72 @@ textarea {
 .panel .sub-title {
   margin-top: 18px;
 }
+
+/* ---------------------------------------------------------------- automatizaciones */
+
+.banner-routine {
+  margin: 10px 26px 0;
+  border-color: rgba(47, 184, 255, 0.4);
+  background: rgba(47, 184, 255, 0.08);
+  color: var(--ice);
+}
+
+.page .banner-routine {
+  margin: 0;
+}
+
+.schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-row input[type="number"] {
+  width: 84px;
+}
+
+.inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.day-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.day-picker .chip {
+  padding: 5px 11px;
+  min-width: 42px;
+  opacity: 0.55;
+}
+
+.chip.chip-on {
+  opacity: 1;
+  border-color: var(--blue);
+  background: rgba(47, 184, 255, 0.2);
+  color: var(--ice);
+}
+
+.routine-row .toggle {
+  margin-top: 2px;
+}
+
+.run-summary {
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.modal-routine {
+  margin: -4px 0 10px;
+  color: var(--cyan);
+  font-size: 13px;
+}

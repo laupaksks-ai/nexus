@@ -455,6 +455,8 @@ class MemoryStore:
             sets["notes"] = str(changes["notes"])[:MAX_CONTENT]
         if "due" in changes:
             sets["due"] = _check_due(changes["due"])
+            if sets["due"] != current.get("due"):
+                sets["reminded_at"] = None  # nueva hora: vuelve a avisar
         if changes.get("priority") is not None:
             if changes["priority"] not in (1, 2, 3):
                 raise MemoryValidationError("priority debe ser 1, 2 o 3")

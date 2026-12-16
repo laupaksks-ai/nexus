@@ -1,4 +1,4 @@
-import type { RuntimeSettings, StatePayload } from "./protocol";
+import type { RoutineRun, RunningRoutine, RuntimeSettings, StatePayload } from "./protocol";
 
 export class ApiError extends Error {
   constructor(
@@ -140,6 +140,27 @@ export type TaskInput = Partial<Pick<Task, "title" | "notes" | "due" | "priority
   project?: string | null;
 };
 
+export type Schedule =
+  | { type: "once"; at: string }
+  | { type: "daily"; time: string; days: number[] }
+  | { type: "monthly"; day: number; time: string }
+  | { type: "interval"; minutes: number };
+
+export interface Routine {
+  id: number;
+  name: string;
+  prompt: string;
+  schedule: Schedule;
+  schedule_text: string;
+  enabled: boolean;
+  notify: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_run: Omit<RoutineRun, "routine_id" | "routine"> | null;
+}
+
+export type RoutineInput = Partial<Pick<Routine, "name" | "prompt" | "schedule" | "enabled" | "notify">>;
+
 const qs = (params: Record<string, string | number | boolean | null | undefined>) => {
   const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");
   return entries.length ? `?${new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))}` : "";
@@ -214,4 +235,13 @@ export class Api {
   createTask = (body: TaskInput) => this.request<Task>("POST", "/api/tasks", body);
   updateTask = (id: number, body: TaskInput) => this.request<Task>("PUT", `/api/tasks/${id}`, body);
   deleteTask = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/tasks/${id}`);
+
+  routines = () => this.request<{ routines: Routine[]; running: RunningRoutine | null }>("GET", "/api/routines");
+  createRoutine = (body: RoutineInput) => this.request<Routine>("POST", "/api/routines", body);
+  updateRoutine = (id: number, body: RoutineInput) => this.request<Routine>("PUT", `/api/routines/${id}`, body);
+  deleteRoutine = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/routines/${id}`);
+  runRoutine = (id: number) =>
+    this.request<{ started: boolean; running: RunningRoutine | null }>("POST", `/api/routines/${id}/run`);
+  routineRuns = (opts: { routine_id?: number; limit?: number } = {}) =>
+    this.request<{ runs: RoutineRun[] }>("GET", `/api/routines/runs${qs(opts)}`);
 }

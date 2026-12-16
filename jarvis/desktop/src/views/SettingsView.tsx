@@ -6,6 +6,7 @@ import { splitArgs } from "../lib/args";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL, RISK_LABEL } from "../lib/labels";
 import type { RuntimeSettings } from "../lib/protocol";
+import { Toggle } from "../components/Toggle";
 
 const EFFORTS: { id: RuntimeSettings["effort"]; label: string }[] = [
   { id: "low", label: "Bajo — rápido y económico" },
@@ -675,10 +676,3 @@ function ComputerSection({
   );
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`toggle${checked ? " on" : ""}`} onClick={() => onChange(!checked)}>
-      <span className="toggle-knob" />
-    </button>
-  );
-}

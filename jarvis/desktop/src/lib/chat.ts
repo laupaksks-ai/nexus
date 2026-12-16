@@ -24,6 +24,7 @@ export interface PendingConfirm {
   input: unknown;
   risk: "action" | "sensitive";
   deadline: number;
+  routine?: string;
 }
 
 export interface ChatState {
@@ -32,6 +33,8 @@ export interface ChatState {
   items: ChatItem[];
   status: CoreState;
   confirm: PendingConfirm | null;
+  // Rutina programada que se está ejecutando en segundo plano (sus eventos no entran al chat).
+  background: string | null;
 }
 
 export type ChatAction =
@@ -40,7 +43,14 @@ export type ChatAction =
   | { type: "load"; conversationId: string; title: string; messages: { id: number; role: string; display_text: string }[] }
   | { type: "reset" };
 
-export const initialChat: ChatState = { conversationId: null, title: "", items: [], status: "idle", confirm: null };
+export const initialChat: ChatState = {
+  conversationId: null,
+  title: "",
+  items: [],
+  status: "idle",
+  confirm: null,
+  background: null,
+};
 
 let seq = 0;
 const nextId = (p: string) => `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
@@ -52,13 +62,14 @@ function closeStreaming(items: ChatItem[]): ChatItem[] {
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "reset":
-      return { ...initialChat, status: state.status };
+      return { ...initialChat, status: state.status, background: state.background };
     case "local_user":
       return { ...state, items: [...closeStreaming(state.items), { kind: "user", id: action.id, text: action.text }] };
     case "load":
       return {
         ...initialChat,
         status: state.status,
+        background: state.background,
         conversationId: action.conversationId,
         title: action.title,
         items: action.messages.map((m) =>
@@ -72,8 +83,41 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   }
 }
 
-function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
+function confirmFrom(ev: Extract<ServerEvent, { type: "confirm_request" }>, now: number): PendingConfirm {
+  return {
+    requestId: ev.request_id,
+    tool: ev.tool,
+    agent: ev.agent,
+    description: ev.description,
+    input: ev.input,
+    risk: ev.risk,
+    deadline: now + ev.timeout_s * 1000,
+    routine: ev.background ? ev.routine : undefined,
+  };
+}
+
+// Un turno de rutina: sólo cambia el estado, el indicador de rutina y las autorizaciones.
+function applyBackground(state: ChatState, ev: ServerEvent, now: number): ChatState {
+  const routine = "routine" in ev && ev.routine ? ev.routine : "rutina";
   switch (ev.type) {
+    case "status":
+      return { ...state, status: ev.state, background: ev.state === "idle" ? null : routine };
+    case "confirm_request":
+      return { ...state, background: routine, confirm: confirmFrom(ev, now) };
+    case "confirm_closed":
+      return state.confirm?.requestId === ev.request_id ? { ...state, confirm: null } : state;
+    case "error":
+      return state.confirm?.routine ? { ...state, confirm: null } : state;
+    default:
+      return state.background === routine ? state : { ...state, background: routine };
+  }
+}
+
+function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
+  if ("background" in ev && ev.background) return applyBackground(state, ev, now);
+  switch (ev.type) {
+    case "routine_run":
+      return { ...state, background: null };
     case "status":
       return { ...state, status: ev.state };
     case "conversation":
@@ -113,18 +157,7 @@ function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
         ),
       };
     case "confirm_request":
-      return {
-        ...state,
-        confirm: {
-          requestId: ev.request_id,
-          tool: ev.tool,
-          agent: ev.agent,
-          description: ev.description,
-          input: ev.input,
-          risk: ev.risk,
-          deadline: now + ev.timeout_s * 1000,
-        },
-      };
+      return { ...state, confirm: confirmFrom(ev, now) };
     case "confirm_closed":
       return state.confirm?.requestId === ev.request_id ? { ...state, confirm: null } : state;
     case "assistant_done": {
@@ -143,13 +176,17 @@ function applyEvent(state: ChatState, ev: ServerEvent, now: number): ChatState {
       return { ...state, items };
     }
     case "error":
-      if (ev.code === "busy") return state;
       return {
         ...state,
-        confirm: null,
+        confirm: ev.code === "busy" ? state.confirm : null,
         items: [
           ...closeStreaming(state.items),
-          { kind: "notice", id: nextId("n"), level: ev.code === "cancelled" ? "info" : "error", text: ev.message },
+          {
+            kind: "notice",
+            id: nextId("n"),
+            level: ev.code === "cancelled" || ev.code === "busy" ? "info" : "error",
+            text: ev.message,
+          },
         ],
       };
     default:

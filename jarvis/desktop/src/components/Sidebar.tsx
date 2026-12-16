@@ -16,7 +16,7 @@ export const NAV: NavItem[] = [
   { id: "home", label: "Inicio", icon: Home },
   { id: "conversations", label: "Conversaciones", icon: MessagesSquare },
   { id: "memory", label: "Memoria", icon: Brain },
-  { id: "automations", label: "Automatizaciones", icon: Workflow, phase: 9 },
+  { id: "automations", label: "Automatizaciones", icon: Workflow },
   { id: "projects", label: "Proyectos", icon: FolderKanban },
   { id: "system", label: "Sistema", icon: Cpu },
   { id: "settings", label: "Configuración", icon: Settings2 },

@@ -12,7 +12,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | ✅ Completa* |
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | ✅ Completa |
 | 8 | Investigación web y agentes Research/Developer | ✅ Completa |
-| 9 | Automatizaciones y tareas programadas + notificaciones | Pendiente |
+| 9 | Automatizaciones y tareas programadas + notificaciones | ✅ Completa |
 | 10 | Gestión empresarial | Pendiente |
 | 11 | Seguridad, pruebas en Windows (CI), optimización | Pendiente |
 | 12 | Instalador NSIS (electron-builder + PyInstaller) | Pendiente |
@@ -135,6 +135,25 @@ dependencias y scripts, README, árbol, git), `search_code` (texto o regex, omit
 dependencias, compilados y archivos con secretos), `read_code_lines` (líneas
 numeradas) y `git_status` (rama, cambios, commits). Escribir usa las herramientas de
 archivos con sus autorizaciones.
+
+## Fase 9 — Automatizaciones
+
+**Rutinas**: instrucciones que JARVIS ejecuta solo según un horario (una vez, días de
+la semana, mensual o cada N minutos). Se crean desde la vista Automatizaciones o
+pidiéndoselo a JARVIS (`create_routine`, siempre con autorización). Cada ejecución es
+un turno normal: respeta el nivel de autonomía y pide autorización con el nombre de
+la rutina a la vista; queda su conversación y una entrada en el historial.
+
+**Planificador** (`automation/scheduler.py`): revisa cada 30 s; si JARVIS está ocupado
+la rutina espera; si la hora pasó hace más de 2 h (equipo apagado) la ejecución se
+marca **salteada** en lugar de disparar atrasadas; las ejecuciones cortadas por un
+cierre se marcan como error al volver a arrancar.
+
+**Control**: pausar, editar, ejecutar ahora, eliminar y **detener** la que está
+corriendo (banner visible en toda la interfaz).
+
+**Notificaciones de Windows**: al terminar una rutina (opcional por rutina) y como
+recordatorio de las tareas con hora, una sola vez (se vuelve a avisar si cambia la hora).
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

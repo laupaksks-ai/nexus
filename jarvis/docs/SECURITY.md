@@ -51,6 +51,16 @@ Reglas obligatorias que implementa el motor:
   un mensaje o confirmar una compra), y `request_authorization` cubre los pasos
   irreversibles hechos con clics.
 
+## Rutinas programadas
+
+- Crear o modificar una rutina (instrucciones, horario o reactivarla) siempre pide
+  autorización, mostrando exactamente qué hará y cuándo. Pausar no la requiere.
+- Una rutina no tiene más permisos que el usuario en ese momento: usa el nivel de
+  autonomía y las listas vigentes; lo que requiere autorización se pregunta en
+  cualquier interfaz abierta y, si nadie responde, se rechaza.
+- Se puede detener en cualquier momento y queda registrada en el historial y la
+  auditoría.
+
 ## Proyectos de código
 
 - Las herramientas de desarrollo son de sólo lectura y respetan las carpetas

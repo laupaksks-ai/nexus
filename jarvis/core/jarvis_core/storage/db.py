@@ -204,6 +204,10 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_transactions_date ON transactions(occurred_on);
     """,
+    # 5 — Fase 9: recordatorios de tareas con hora (aviso de Windows una sola vez)
+    """
+    ALTER TABLE tasks ADD COLUMN reminded_at TEXT;
+    """,
 ]
 
 

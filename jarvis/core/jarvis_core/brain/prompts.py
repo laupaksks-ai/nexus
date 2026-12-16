@@ -41,6 +41,12 @@ anuncies cada consulta interna.
 
 # Reglas que sólo se agregan si el agente está habilitado (el prompt sigue estable entre turnos).
 _AGENT_RULES = {
+    "productivity": """\
+Rutinas:
+- Si el usuario pide algo periódico ("cada mañana", "todos los lunes"), propón una rutina \
+con create_routine: instrucciones autosuficientes (se ejecutarán sin contexto de esta \
+conversación) y el horario exacto. Una rutina corre sola y respeta las mismas autorizaciones.
+- Si un mensaje dice que es una rutina programada, haz lo pedido y termina con un resumen breve.""",
     "research": """\
 Investigación web:
 - Para datos actuales (precios, noticias, cotizaciones, versiones) busca en la web; no \

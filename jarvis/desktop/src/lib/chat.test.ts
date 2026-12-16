@@ -49,13 +49,46 @@ describe("chatReducer", () => {
     expect(errored.items.at(-1)).toMatchObject({ kind: "notice", level: "info" });
   });
 
-  it("ignora deltas de otra conversación y el error busy", () => {
+  it("ignora deltas de otra conversación y muestra el aviso busy como información", () => {
     const s = run([
       { type: "conversation", conversation_id: "c1", title: "x" },
       { type: "assistant_delta", conversation_id: "c2", text: "ajeno" },
-      { type: "error", code: "busy", message: "ocupado" },
+      { type: "error", code: "busy", message: "Estoy ejecutando la rutina «Resumen»" },
     ]);
+    expect(s.items).toEqual([expect.objectContaining({ kind: "notice", level: "info" })]);
+  });
+
+  it("los turnos de rutinas no entran al chat pero sí sus autorizaciones", () => {
+    const bg = { background: true, routine: "Resumen" } as const;
+    const s = run([
+      { type: "conversation", conversation_id: "c1", title: "Mío" },
+      { type: "status", state: "thinking", ...bg },
+      { type: "conversation", conversation_id: "r1", title: "Rutina · Resumen", ...bg },
+      { type: "assistant_delta", conversation_id: "r1", text: "ajeno", ...bg },
+      { type: "tool_call", call_id: "t1", tool: "x", agent: "system", input: {}, decision: "confirm", reason: "",
+        ...bg },
+      { type: "confirm_request", request_id: "q1", tool: "x", agent: "system", description: "d", input: {},
+        risk: "action", timeout_s: 60, ...bg },
+    ]);
+    expect(s.conversationId).toBe("c1");
     expect(s.items).toHaveLength(0);
+    expect(s.background).toBe("Resumen");
+    expect(s.status).toBe("thinking");
+    expect(s.confirm).toMatchObject({ requestId: "q1", routine: "Resumen" });
+    const end = run(
+      [
+        { type: "confirm_closed", request_id: "q1", ...bg },
+        { type: "status", state: "idle", ...bg },
+        {
+          type: "routine_run",
+          notify: true,
+          run: { id: 1, routine_id: 1, routine: "Resumen", trigger: "schedule", status: "done",
+            conversation_id: "r1", summary: "ok", started_at: "", finished_at: "" },
+        },
+      ],
+      s,
+    );
+    expect(end).toMatchObject({ confirm: null, background: null, status: "idle", conversationId: "c1" });
   });
 
   it("carga una conversación guardada", () => {

@@ -1,4 +1,4 @@
 """JARVIS CORE — núcleo de inteligencia de J.A.R.V.I.S."""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 PROTOCOL_VERSION = 1
