@@ -23,6 +23,8 @@ def env(tmp_path, monkeypatch):
     home = tmp_path / "home"
     (home / "Documents").mkdir(parents=True)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    # En Windows las carpetas conocidas salen del sistema (no de Path.home()): se fijan a la casa de prueba.
+    monkeypatch.setattr("jarvis_core.platform.desktop_api", lambda: None)
     cfg = Config(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data")
     services = Services.create(cfg, Database(":memory:"), embedder=None)
     services.settings.update({"allowed_roots": [str(home)]})

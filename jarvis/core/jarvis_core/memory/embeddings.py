@@ -83,7 +83,7 @@ class FastEmbedEmbedder:
 
     def maybe_unload(self) -> bool:
         with self._lock:
-            if self._model is not None and time.monotonic() - self._last_used > IDLE_UNLOAD_S:
+            if self._model is not None and time.monotonic() - self._last_used >= IDLE_UNLOAD_S:
                 self._model = None
                 return True
         return False
