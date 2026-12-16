@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from . import PROTOCOL_VERSION, __version__
 from .automation import RoutineError, ScheduleError
 from .automation.scheduler import Scheduler
+from .business import BusinessError, period_range
 from .brain.coordinator import Coordinator, ProviderFactory
 from .brain.llm import ClaudeProvider, LLMError
 from .config import Config
@@ -446,6 +447,123 @@ def create_app(
     @app.get("/api/routines/runs", dependencies=auth)
     def routines_runs(routine_id: int | None = None, limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"runs": routines.runs(routine_id, limit=limit)}
+
+    # ---------------------------------------------------------------- negocio (módulo opcional)
+
+    biz = services.business
+    _BIZ_ERRORS = (BusinessError, SecretRejected)
+
+    def business_on() -> None:
+        if not settings_repo.load().agents_enabled.get("business"):
+            raise HTTPException(409, "El módulo de negocio está desactivado (Configuración → Agentes)")
+
+    biz_auth = [*auth, Depends(business_on)]
+
+    def biz_call(fn, *args: Any, **kw: Any) -> Any:
+        try:
+            return fn(*args, **kw)
+        except _BIZ_ERRORS as exc:
+            raise _bad_request(exc) from exc
+
+    @app.get("/api/business/summary", dependencies=biz_auth)
+    def biz_summary(period: str = "month", start: str | None = Query(None, alias="from"),
+                    end: str | None = Query(None, alias="to")) -> dict:
+        if start or end:
+            return biz_call(biz.summary, start or end, end or biz.today().isoformat())
+        return biz_call(lambda: biz.summary(*period_range(period, biz.today())))
+
+    @app.get("/api/business/transactions", dependencies=biz_auth)
+    def biz_transactions(start: str | None = Query(None, alias="from"), end: str | None = Query(None, alias="to"),
+                         kind: str | None = None, limit: int = Query(200, ge=1, le=2000)) -> dict:
+        return {"transactions": biz_call(biz.transactions, start=start, end=end, kind=kind, limit=limit)}
+
+    def tx_args(body: dict[str, Any]) -> tuple[tuple, dict]:
+        return ((body.get("kind"), body.get("amount"), body.get("description")),
+                {"category": body.get("category"), "client": body.get("client"), "repair": body.get("repair_id"),
+                 "occurred_on": body.get("date")})
+
+    @app.post("/api/business/transactions/preview", dependencies=biz_auth)
+    def biz_tx_preview(body: dict[str, Any]) -> dict:
+        """Valida y muestra el movimiento normalizado; la interfaz lo confirma antes de guardar."""
+        a, kw = tx_args(body)
+        tx = biz_call(biz.prepare_transaction, *a, **kw)
+        return {"transaction": tx, "text": biz.describe_transaction(tx)}
+
+    @app.post("/api/business/transactions", dependencies=biz_auth)
+    def biz_tx_create(body: dict[str, Any]) -> dict:
+        a, kw = tx_args(body)
+        t = biz_call(biz.add_transaction, *a, **kw)
+        audited("transaction_created", tool="business", input={"id": t["id"], "kind": t["kind"],
+                                                                 "amount_cents": t["amount_cents"]})
+        return t
+
+    @app.delete("/api/business/transactions/{tx_id}", dependencies=biz_auth)
+    def biz_tx_delete(tx_id: int) -> dict:
+        t = biz.transaction(tx_id)
+        if t is None or not biz.delete_transaction(tx_id):
+            raise HTTPException(404, "Movimiento inexistente")
+        audited("transaction_deleted", tool="business", input={"id": tx_id, "amount_cents": t["amount_cents"]})
+        return {"deleted": True}
+
+    @app.get("/api/business/clients", dependencies=biz_auth)
+    def biz_clients(q: str = Query("", max_length=120)) -> dict:
+        return {"clients": biz.clients(q)}
+
+    @app.post("/api/business/clients", dependencies=biz_auth)
+    def biz_client_save(body: dict[str, Any]) -> dict:
+        c = biz_call(biz.save_client, body.get("name"), phone=body.get("phone"), email=body.get("email"),
+                     notes=body.get("notes"), client_id=body.get("id"))
+        audited("client_saved", tool="business", input={"id": c["id"]})
+        return c
+
+    @app.delete("/api/business/clients/{client_id}", dependencies=biz_auth)
+    def biz_client_delete(client_id: int) -> dict:
+        if not biz.delete_client(client_id):
+            raise HTTPException(404, "Cliente inexistente")
+        audited("client_deleted", tool="business", input={"id": client_id})
+        return {"deleted": True}
+
+    @app.get("/api/business/products", dependencies=biz_auth)
+    def biz_products(q: str = Query("", max_length=120), low_only: bool = False) -> dict:
+        return {"products": biz.products(q, low_only=low_only)}
+
+    @app.post("/api/business/products", dependencies=biz_auth)
+    def biz_product_save(body: dict[str, Any]) -> dict:
+        p = biz_call(biz.save_product, body.get("name"), sku=body.get("sku"), min_stock=body.get("min_stock"),
+                     cost=body.get("cost"), price=body.get("price"), stock=body.get("stock"))
+        audited("product_saved", tool="business", input={"id": p["id"]})
+        return p
+
+    @app.post("/api/business/products/{product_id}/stock", dependencies=biz_auth)
+    def biz_stock(product_id: int, body: dict[str, Any]) -> dict:
+        p = biz_call(biz.adjust_stock, product_id, body.get("delta"), str(body.get("reason") or ""))
+        audited("stock_adjusted", tool="business", input={"id": product_id, "delta": body.get("delta")})
+        return p
+
+    @app.delete("/api/business/products/{product_id}", dependencies=biz_auth)
+    def biz_product_delete(product_id: int) -> dict:
+        if not biz.delete_product(product_id):
+            raise HTTPException(404, "Producto inexistente")
+        audited("product_deleted", tool="business", input={"id": product_id})
+        return {"deleted": True}
+
+    @app.get("/api/business/repairs", dependencies=biz_auth)
+    def biz_repairs(status: str | None = None, open_only: bool = False) -> dict:
+        return {"repairs": biz_call(biz.repairs, status=status, open_only=open_only)}
+
+    @app.post("/api/business/repairs", dependencies=biz_auth)
+    def biz_repair_create(body: dict[str, Any]) -> dict:
+        r = biz_call(biz.add_repair, body.get("device"), body.get("issue"), client=body.get("client"),
+                     price=body.get("price"), notes=body.get("notes"))
+        audited("repair_created", tool="business", input={"id": r["id"]})
+        return r
+
+    @app.put("/api/business/repairs/{repair_id}", dependencies=biz_auth)
+    def biz_repair_update(repair_id: int, body: dict[str, Any]) -> dict:
+        r = biz_call(biz.update_repair, repair_id, status=body.get("status"), price=body.get("price"),
+                     notes=body.get("notes"))
+        audited("repair_updated", tool="business", input={"id": repair_id, "fields": sorted(body)})
+        return r
 
     # ---------------------------------------------------------------- WebSocket
 

@@ -4,6 +4,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Sidebar, type ViewId } from "./components/Sidebar";
 import { useCore } from "./lib/core-context";
 import { AutomationsView } from "./views/AutomationsView";
+import { BusinessView } from "./views/BusinessView";
 import { ConversationsView } from "./views/ConversationsView";
 import { HomeView } from "./views/HomeView";
 import { MemoryView } from "./views/MemoryView";
@@ -46,6 +47,7 @@ export function App() {
         {view === "memory" && <MemoryView />}
         {view === "automations" && <AutomationsView onOpenConversation={() => setView("home")} />}
         {view === "projects" && <ProjectsView />}
+        {view === "business" && <BusinessView />}
         {view === "system" && <SystemView />}
         {view === "settings" && <SettingsView />}
       </main>

@@ -159,6 +159,81 @@ export interface Routine {
   last_run: Omit<RoutineRun, "routine_id" | "routine"> | null;
 }
 
+export interface Client {
+  id: number;
+  name: string;
+  phone: string;
+  email: string;
+  notes: string;
+  income_cents: number;
+  repairs: number;
+}
+
+export interface Product {
+  id: number;
+  name: string;
+  sku: string;
+  stock: number;
+  min_stock: number;
+  cost_cents: number | null;
+  price_cents: number | null;
+  low: boolean;
+}
+
+export type RepairStatus = "received" | "in_progress" | "ready" | "delivered" | "cancelled";
+
+export interface Repair {
+  id: number;
+  client_id: number | null;
+  client: string | null;
+  client_phone: string | null;
+  device: string;
+  issue: string;
+  price_cents: number;
+  status: RepairStatus;
+  notes: string;
+  received_at: string;
+  delivered_at: string | null;
+}
+
+export interface Transaction {
+  id: number;
+  kind: "income" | "expense";
+  amount_cents: number;
+  currency: string;
+  category: string;
+  description: string;
+  client_id: number | null;
+  client: string | null;
+  repair_id: number | null;
+  occurred_on: string;
+}
+
+export interface TransactionInput {
+  kind: "income" | "expense";
+  amount: string;
+  description: string;
+  category?: string;
+  client?: number | null;
+  repair_id?: number | null;
+  date?: string;
+}
+
+export interface BusinessSummary {
+  from: string;
+  to: string;
+  currency: string;
+  income_cents: number;
+  expense_cents: number;
+  balance_cents: number;
+  transactions: number;
+  by_category: { kind: "income" | "expense"; category: string; total_cents: number; n: number }[];
+  top_clients: { name: string; total_cents: number }[];
+  repairs_open: Record<"received" | "in_progress" | "ready", number>;
+  repairs_delivered: number;
+  low_stock: { name: string; stock: number; min_stock: number }[];
+}
+
 export type RoutineInput = Partial<Pick<Routine, "name" | "prompt" | "schedule" | "enabled" | "notify">>;
 
 const qs = (params: Record<string, string | number | boolean | null | undefined>) => {
@@ -242,6 +317,28 @@ export class Api {
   deleteRoutine = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/routines/${id}`);
   runRoutine = (id: number) =>
     this.request<{ started: boolean; running: RunningRoutine | null }>("POST", `/api/routines/${id}/run`);
+  businessSummary = (period: string) => this.request<BusinessSummary>("GET", `/api/business/summary${qs({ period })}`);
+  transactions = (opts: { from?: string; to?: string; kind?: string } = {}) =>
+    this.request<{ transactions: Transaction[] }>("GET", `/api/business/transactions${qs(opts)}`);
+  previewTransaction = (body: TransactionInput) =>
+    this.request<{ text: string }>("POST", "/api/business/transactions/preview", body);
+  createTransaction = (body: TransactionInput) => this.request<Transaction>("POST", "/api/business/transactions", body);
+  deleteTransaction = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/business/transactions/${id}`);
+  clients = (q = "") => this.request<{ clients: Client[] }>("GET", `/api/business/clients${qs({ q })}`);
+  saveClient = (body: Partial<Pick<Client, "id" | "name" | "phone" | "email" | "notes">>) =>
+    this.request<Client>("POST", "/api/business/clients", body);
+  deleteClient = (id: number) => this.request<{ deleted: boolean }>("DELETE", `/api/business/clients/${id}`);
+  products = () => this.request<{ products: Product[] }>("GET", "/api/business/products");
+  saveProduct = (body: { name: string; sku?: string; min_stock?: number; stock?: number; price?: string; cost?: string }) =>
+    this.request<Product>("POST", "/api/business/products", body);
+  adjustStock = (id: number, delta: number, reason: string) =>
+    this.request<Product>("POST", `/api/business/products/${id}/stock`, { delta, reason });
+  repairs = (openOnly: boolean) => this.request<{ repairs: Repair[] }>("GET", `/api/business/repairs${qs({ open_only: openOnly })}`);
+  createRepair = (body: { device: string; issue: string; client?: number | null; price?: string }) =>
+    this.request<Repair>("POST", "/api/business/repairs", body);
+  updateRepair = (id: number, body: { status?: RepairStatus; price?: string; notes?: string }) =>
+    this.request<Repair>("PUT", `/api/business/repairs/${id}`, body);
+
   routineRuns = (opts: { routine_id?: number; limit?: number } = {}) =>
     this.request<{ runs: RoutineRun[] }>("GET", `/api/routines/runs${qs(opts)}`);
 }

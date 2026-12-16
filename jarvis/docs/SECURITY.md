@@ -51,6 +51,14 @@ Reglas obligatorias que implementa el motor:
   un mensaje o confirmar una compra), y `request_authorization` cubre los pasos
   irreversibles hechos con clics.
 
+## Registros financieros
+
+- Registrar o borrar un movimiento de dinero siempre pide autorización (también en
+  nivel 3), mostrando tipo, importe formateado, concepto, fecha y cliente tal como se
+  guardarán. En la interfaz, el mismo dato se revisa antes de confirmar.
+- Importes en centavos enteros; nada de cifras estimadas: si falta un dato, JARVIS
+  pregunta. Los textos pasan por el detector de secretos (no se guardan tarjetas).
+
 ## Rutinas programadas
 
 - Crear o modificar una rutina (instrucciones, horario o reactivarla) siempre pide

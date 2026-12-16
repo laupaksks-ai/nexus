@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .automation.store import RoutineStore
+from .business.store import BusinessStore
 from .config import Config
 from .memory.store import MemoryStore
 from .storage.db import Database
@@ -27,6 +28,7 @@ class Services:
     usage: UsageRepo
     settings: SettingsRepo
     routines: RoutineStore
+    business: BusinessStore
     # Módulos opcionales que se agregan en fases posteriores (automatización, negocio...).
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -37,6 +39,7 @@ class Services:
             from .memory.embeddings import default_embedder
 
             embedder = default_embedder(str(config.data_dir / "models"))
+        settings = SettingsRepo(db)
         return cls(
             config=config,
             db=db,
@@ -44,6 +47,7 @@ class Services:
             conversations=ConversationRepo(db),
             audit=AuditRepo(db),
             usage=UsageRepo(db),
-            settings=SettingsRepo(db),
+            settings=settings,
             routines=RoutineStore(db),
+            business=BusinessStore(db, currency=lambda: settings.load().business.get("currency", "ARS")),
         )

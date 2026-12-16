@@ -201,7 +201,10 @@ def test_max_rounds_stops_runaway(make_client):
 def test_settings_and_secrets_api(make_client):
     client = make_client()
     assert client.put("/api/settings", json={"autonomy_level": 9}).status_code == 422
-    assert client.put("/api/settings", json={"agents_enabled": {"business": True}}).status_code == 422
+    assert client.put("/api/settings", json={"agents_enabled": {"business": True}}).status_code == 200
+    # Un agente sin herramientas registradas no se puede habilitar.
+    only_system = make_client(registry=build_registry())
+    assert only_system.put("/api/settings", json={"agents_enabled": {"vision": True}}).status_code == 422
     assert client.put("/api/settings", json={"effort": "high"}).json()["effort"] == "high"
 
     assert client.get("/api/secrets/anthropic").json()["configured"] is False
@@ -213,7 +216,8 @@ def test_settings_and_secrets_api(make_client):
 
     state = client.get("/api/state").json()
     agents = {a["id"]: a for a in state["agents"]}
-    assert agents["system"]["available"] and agents["vision"]["available"] and not agents["business"]["available"]
+    assert all(a["available"] for a in agents.values())
+    assert agents["business"]["enabled"] is True and agents["vision"]["enabled"] is True
 
 
 def test_system_endpoint(make_client):

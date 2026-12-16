@@ -55,6 +55,12 @@ respondas de memoria. Cita las fuentes y separa lo confirmado de lo que es estim
 fallida como un resultado. Si las fuentes se contradicen, muéstralo.
 - Para un informe extenso, estructúralo con títulos breves y guárdalo con save_report \
 sólo si el usuario lo pide, incluyendo únicamente las fuentes que consultaste.""",
+    "business": """\
+Negocio:
+- Nunca inventes ni redondees importes, fechas o clientes: si el usuario no dio un dato \
+necesario para registrar un movimiento, pregúntalo antes. Usa los importes formateados \
+que devuelven las herramientas al informar.
+- Un informe sin movimientos se informa como tal; no estimes cifras que no están registradas.""",
     "developer": """\
 Programación:
 - Antes de opinar sobre un proyecto, míralo: project_overview, luego search_code y \

@@ -13,7 +13,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | ✅ Completa |
 | 8 | Investigación web y agentes Research/Developer | ✅ Completa |
 | 9 | Automatizaciones y tareas programadas + notificaciones | ✅ Completa |
-| 10 | Gestión empresarial | Pendiente |
+| 10 | Gestión empresarial | ✅ Completa |
 | 11 | Seguridad, pruebas en Windows (CI), optimización | Pendiente |
 | 12 | Instalador NSIS (electron-builder + PyInstaller) | Pendiente |
 
@@ -154,6 +154,21 @@ corriendo (banner visible en toda la interfaz).
 
 **Notificaciones de Windows**: al terminar una rutina (opcional por rutina) y como
 recordatorio de las tareas con hora, una sola vez (se vuelve a avisar si cambia la hora).
+
+## Fase 10 — Gestión empresarial (módulo opcional)
+
+Se activa en Configuración → Agentes (Business). Con el módulo apagado, sus
+herramientas no se ofrecen a Claude, la vista Negocio no aparece y la API responde 409.
+
+- **Movimientos**: ingresos y egresos en centavos enteros, con categoría, cliente,
+  reparación y fecha local. Acepta importes como `12.500,50`, `12,500.50` o `$ 1.250`.
+- **Confirmación de datos**: desde JARVIS, `record_transaction` y `delete_transaction`
+  son sensibles (piden autorización en cualquier nivel) y muestran el dato normalizado;
+  desde la interfaz, el formulario pasa por "Revisar" → "Confirmar y guardar".
+- **Reparaciones** (recibida → en reparación → lista → entregada/cancelada),
+  **stock** con mínimos, movimientos y alerta de stock bajo, y **clientes**.
+- **Informes**: hoy, semana, mes, año o rango: ingresos, egresos, balance, por
+  categoría, mejores clientes, reparaciones abiertas y stock bajo. Sin datos, lo dice.
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

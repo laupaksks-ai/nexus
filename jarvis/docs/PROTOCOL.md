@@ -40,6 +40,17 @@ en la variable de entorno `JARVIS_SESSION_TOKEN`.
 | POST | `/api/routines/{id}/run` | ejecutar ahora (409 si JARVIS está ocupado) |
 | GET | `/api/routines/runs?routine_id=&limit=` | historial de ejecuciones |
 
+| GET | `/api/business/summary?period=today\|week\|month\|year` o `?from=&to=` | informe del negocio (importes en centavos) |
+| GET / POST | `/api/business/transactions` | movimientos (`from`, `to`, `kind`) / registrar `{kind, amount, description, category?, client?, repair_id?, date?}` |
+| POST | `/api/business/transactions/preview` | valida y devuelve el movimiento normalizado y su texto, sin guardar |
+| DELETE | `/api/business/transactions/{id}` | elimina un movimiento |
+| GET / POST / DELETE | `/api/business/clients[/{id}]` | clientes (`q`) / crear o actualizar por nombre / eliminar |
+| GET / POST / DELETE | `/api/business/products[/{id}]` | productos (`low_only`) / crear o actualizar / eliminar |
+| POST | `/api/business/products/{id}/stock` | `{delta, reason}` — nunca deja stock negativo |
+| GET / POST / PUT | `/api/business/repairs[/{id}]` | reparaciones (`open_only`, `status`) / recibir / cambiar estado, presupuesto o notas |
+
+Las rutas `/api/business/*` responden 409 si el módulo está desactivado.
+
 Horarios (`schedule`, hora local): `{type:"once", at:"AAAA-MM-DDTHH:MM"}`,
 `{type:"daily", time:"HH:MM", days:[0..6]}` (0 = lunes), `{type:"monthly", day:1..28,
 time}` y `{type:"interval", minutes:15..10080}`.

@@ -1,15 +1,24 @@
-import { Bot, Brain, Cpu, FolderKanban, Home, MessagesSquare, Settings2, Workflow } from "lucide-react";
+import { Bot, Brain, Briefcase, Cpu, FolderKanban, Home, MessagesSquare, Settings2, Workflow } from "lucide-react";
 import type { ComponentType } from "react";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL } from "../lib/labels";
 
-export type ViewId = "home" | "conversations" | "memory" | "automations" | "projects" | "system" | "settings";
+export type ViewId =
+  | "home"
+  | "conversations"
+  | "memory"
+  | "automations"
+  | "projects"
+  | "business"
+  | "system"
+  | "settings";
 
 interface NavItem {
   id: ViewId;
   label: string;
   icon: ComponentType<{ size?: number; strokeWidth?: number }>;
   phase?: number; // fase en que se habilita; sin fase = disponible
+  agent?: string; // módulo opcional: sólo aparece si el agente está habilitado
 }
 
 export const NAV: NavItem[] = [
@@ -18,6 +27,7 @@ export const NAV: NavItem[] = [
   { id: "memory", label: "Memoria", icon: Brain },
   { id: "automations", label: "Automatizaciones", icon: Workflow },
   { id: "projects", label: "Proyectos", icon: FolderKanban },
+  { id: "business", label: "Negocio", icon: Briefcase, agent: "business" },
   { id: "system", label: "Sistema", icon: Cpu },
   { id: "settings", label: "Configuración", icon: Settings2 },
 ];
@@ -35,7 +45,7 @@ export function Sidebar({ view, onChange }: { view: ViewId; onChange: (v: ViewId
         </div>
       </div>
       <nav className="nav" aria-label="Secciones">
-        {NAV.map(({ id, label, icon: Icon, phase }) => {
+        {NAV.filter((n) => !n.agent || state?.agents.find((a) => a.id === n.agent)?.enabled).map(({ id, label, icon: Icon, phase }) => {
           const locked = phase !== undefined;
           return (
             <button
