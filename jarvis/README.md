@@ -1,0 +1,97 @@
+# J.A.R.V.I.S. — Asistente de IA para Windows
+
+Asistente personal de escritorio para Windows 10/11: conversa, razona con Claude,
+consulta el estado del equipo y (en próximas fases) escucha, recuerda, ve la pantalla,
+investiga y ejecuta tareas, siempre bajo un motor de permisos que tú controlas.
+
+> **Estado: Fases 1–3 completas** (arquitectura, interfaz, núcleo + Claude).
+> Ver [docs/ROADMAP.md](docs/ROADMAP.md) para lo que existe hoy y lo que viene.
+> Nada en la interfaz simula funciones que aún no existen: las secciones futuras
+> aparecen deshabilitadas con la fase en que llegan.
+
+| Documento | Contenido |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Análisis, arquitectura, carpetas, dependencias, riesgos |
+| [docs/SECURITY.md](docs/SECURITY.md) | Niveles de autonomía, confirmaciones, auditoría, secretos |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | API REST y WebSocket entre interfaz y núcleo |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
+
+## Requisitos
+
+- Windows 10/11 (desarrollo también posible en macOS/Linux)
+- Python 3.11 o superior
+- Node.js 22 o superior
+- Una clave de API de Claude ([console.anthropic.com](https://console.anthropic.com))
+
+## Instalación (desarrollo)
+
+```powershell
+# 1. Núcleo
+cd jarvis\core
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+
+# 2. Interfaz de escritorio
+cd ..\desktop
+npm install
+
+# 3. Ejecutar (compila, abre Vite y Electron; Electron arranca el núcleo solo)
+npm run dev
+```
+
+La primera vez, ve a **Configuración → Claude** y pega tu clave de API: se guarda en el
+**Administrador de credenciales de Windows**, nunca en archivos. Alternativa: define la
+variable de entorno `ANTHROPIC_API_KEY` antes de abrir JARVIS.
+
+### Configuración opcional
+
+Copia [`config/jarvis.example.toml`](config/jarvis.example.toml) a
+`%APPDATA%\JARVIS\jarvis.toml` para cambiar puerto, nivel de registro o tiempos de
+confirmación. Los datos (base SQLite y registros) viven en `%LOCALAPPDATA%\JARVIS`.
+
+### Compilar la interfaz
+
+```powershell
+cd jarvis\desktop
+npm run build   # proceso principal + renderer en dist/ y dist-electron/
+npm start       # abre la app compilada
+```
+
+El instalador NSIS (núcleo empaquetado con PyInstaller) llega en la Fase 12.
+
+## Uso
+
+- Escribe una instrucción y pulsa **Enter**. Las respuestas llegan en tiempo real.
+- Cada herramienta que JARVIS usa aparece como tarjeta con su resultado.
+- Si una acción requiere permiso, aparece **Autorización requerida**: Autorizar,
+  Rechazar (o Esc). Sin respuesta en 120 s se rechaza.
+- **Detener** (cuadrado rojo) corta el turno en curso al instante.
+- **Sistema** muestra métricas reales, el registro de acciones y el consumo de tokens.
+- **Configuración**: clave, modelo, esfuerzo, nivel de autonomía, herramientas
+  permitidas/bloqueadas, agentes, perfil, inicio con Windows y bandeja.
+
+Cerrar la ventana deja a JARVIS en la bandeja del sistema (configurable); "Salir"
+desde la bandeja cierra la app y el núcleo.
+
+## Pruebas
+
+```powershell
+cd jarvis\core;    .venv\Scripts\pytest       # núcleo: políticas, almacenamiento, servidor, proveedor
+cd jarvis\desktop; npm test; npm run typecheck  # interfaz
+```
+
+## Estructura
+
+```
+jarvis/
+├── config/   configuración de ejemplo
+├── docs/     arquitectura, seguridad, protocolo, hoja de ruta
+├── core/     JARVIS CORE (Python): servidor, coordinador, Claude, políticas, herramientas, SQLite
+└── desktop/  Electron + React + TypeScript
+```
+
+## Desarrollo de la interfaz en el navegador
+
+Con el núcleo corriendo a mano (`python -m jarvis_core` imprime un token), ejecuta
+`npm run dev:web` y abre `http://localhost:5173/?token=<token>`. Las opciones propias de
+escritorio (inicio con Windows, bandeja) sólo aparecen dentro de Electron.

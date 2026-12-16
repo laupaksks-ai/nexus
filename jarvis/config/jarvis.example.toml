@@ -1,0 +1,23 @@
+# Configuración de ejemplo de J.A.R.V.I.S.
+# Copia este archivo a %APPDATA%\JARVIS\jarvis.toml y ajústalo.
+# NUNCA pongas claves de API aquí: se guardan en el Administrador de credenciales de
+# Windows desde Configuración → Claude, o en la variable de entorno ANTHROPIC_API_KEY.
+#
+# Los ajustes de ejecución (modelo, esfuerzo, nivel de autonomía, agentes, listas de
+# herramientas permitidas/bloqueadas) se cambian desde la interfaz y se guardan en la
+# base de datos local.
+
+[core]
+host = "127.0.0.1"   # sólo direcciones locales; otro valor se rechaza
+port = 8765
+log_level = "INFO"   # DEBUG | INFO | WARNING | ERROR
+# Orígenes que pueden hablar con el núcleo (interfaz de escritorio y servidor de desarrollo)
+allowed_origins = ["http://localhost:5173", "http://127.0.0.1:5173", "app://jarvis", "null"]
+
+[paths]
+# Por defecto: datos en %LOCALAPPDATA%\JARVIS (base de datos y registros)
+# data_dir = "D:/JARVIS/datos"
+
+[security]
+confirmation_timeout_s = 120   # sin respuesta = acción rechazada
+max_tool_rounds = 20           # tope de rondas de herramientas por turno

@@ -1,0 +1,54 @@
+# J.A.R.V.I.S. — Hoja de ruta
+
+Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al día.
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Arquitectura, estructura, documentación | ✅ Completa |
+| 2 | Interfaz futurista (Electron + React) | ✅ Completa |
+| 3 | JARVIS CORE + Claude + herramientas del sistema + seguridad base | ✅ Completa |
+| 4 | Voz: palabra clave, Whisper, TTS, interrupción | ⏳ Siguiente |
+| 5 | Memoria persistente (SQLite + FTS5 + embeddings) | Pendiente |
+| 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | Pendiente |
+| 7 | Visión (capturas visibles y bajo demanda + Claude visión) | Pendiente |
+| 8 | Investigación web y agentes Research/Developer | Pendiente |
+| 9 | Automatizaciones y tareas programadas + notificaciones | Pendiente |
+| 10 | Gestión empresarial | Pendiente |
+| 11 | Seguridad, pruebas en Windows (CI), optimización | Pendiente |
+| 12 | Instalador NSIS (electron-builder + PyInstaller) | Pendiente |
+
+## Qué incluye hoy (Fases 1–3)
+
+**Núcleo (Python)**
+- Servidor FastAPI en 127.0.0.1 con token por lanzamiento; REST + WebSocket.
+- Coordinador con bucle de herramientas de Claude en streaming, cancelación inmediata,
+  confirmaciones por WebSocket con tiempo límite, tope de iteraciones y manejo de
+  errores tipados del SDK.
+- Fallback del lado servidor ante rechazos (`fallbacks: "default"`).
+- Motor de políticas: niveles 1–3, riesgo por herramienta con elevación dinámica,
+  listas permitida/bloqueada, auditoría de cada decisión.
+- Agente **System**: estado del equipo, fecha/hora, procesos principales (psutil).
+- SQLite: conversaciones (con bloques de contenido completos para el historial),
+  auditoría, consumo de tokens, ajustes.
+- Clave de API en el Administrador de credenciales de Windows (keyring); se niega a
+  guardar en almacenes inseguros.
+
+**Interfaz (Electron + React + TypeScript)**
+- Proceso principal: arranca el núcleo, genera el token, bandeja del sistema, instancia
+  única, inicio con Windows configurable, cierre a bandeja.
+- Pantalla principal con núcleo visual animado según el estado (reposo, pensando,
+  actuando, esperando confirmación), conversación en streaming, tarjetas de herramientas,
+  diálogo de confirmación y botón Detener.
+- Secciones funcionales: Inicio, Conversaciones, Sistema (métricas en vivo, auditoría,
+  consumo), Configuración (clave, modelo, esfuerzo, nivel, agentes, listas, arranque).
+- Las secciones Memoria, Automatizaciones y Proyectos aparecen deshabilitadas con la
+  fase en que se activan; no muestran datos de ejemplo.
+
+## Criterios de aceptación de la Fase 4 (próxima)
+
+- Palabra de activación "JARVIS" con `openwakeword` (modelo personalizado) y umbral configurable.
+- STT local con `faster-whisper` (`small`, español), VAD para fin de frase.
+- TTS con SAPI (voces instaladas en Windows), volumen, selección de voz, modo silencioso.
+- Interrupción: si el usuario habla durante la respuesta, se corta el audio.
+- El micrófono sólo está abierto con escucha activada; indicador visible en la interfaz.
+- Pruebas: pipeline con audio pregrabado, máquina de estados de escucha.
