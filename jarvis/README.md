@@ -5,8 +5,9 @@ razona con Claude, recuerda, controla el equipo, ve la pantalla cuando se lo ped
 investiga en la web, ejecuta rutinas programadas y, opcionalmente, lleva las cuentas de
 un negocio, siempre bajo un motor de permisos que tú controlas.
 
-> **Estado: Fases 1–10 completas.** Pendientes: CI en Windows y endurecimiento (11) e
-> instalador (12). Ver [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Estado: Fases 1–12 completas**, con instalador para Windows. Ver
+> [docs/INSTALL.md](docs/INSTALL.md) para instalar y [docs/ROADMAP.md](docs/ROADMAP.md)
+> para el detalle de cada fase.
 > Nada en la interfaz simula funciones que aún no existen.
 
 | Documento | Contenido |
@@ -15,6 +16,7 @@ un negocio, siempre bajo un motor de permisos que tú controlas.
 | [docs/SECURITY.md](docs/SECURITY.md) | Niveles de autonomía, confirmaciones, auditoría, secretos |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | API REST y WebSocket entre interfaz y núcleo |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
+| [docs/INSTALL.md](docs/INSTALL.md) | Instalación, primer uso, desinstalación, compilación |
 
 ## Requisitos
 
@@ -57,7 +59,7 @@ npm run build   # proceso principal + renderer en dist/ y dist-electron/
 npm start       # abre la app compilada
 ```
 
-El instalador NSIS (núcleo empaquetado con PyInstaller) llega en la Fase 12.
+Instalador NSIS: `npm run build:core` y `npm run dist` (ver [docs/INSTALL.md](docs/INSTALL.md)).
 
 ## Uso
 

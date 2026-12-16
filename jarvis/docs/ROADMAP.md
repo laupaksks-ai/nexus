@@ -14,8 +14,8 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 8 | Investigación web y agentes Research/Developer | ✅ Completa |
 | 9 | Automatizaciones y tareas programadas + notificaciones | ✅ Completa |
 | 10 | Gestión empresarial | ✅ Completa |
-| 11 | Seguridad, pruebas en Windows (CI), optimización | Pendiente |
-| 12 | Instalador NSIS (electron-builder + PyInstaller) | Pendiente |
+| 11 | Seguridad, pruebas en Windows (CI), optimización | ✅ Completa |
+| 12 | Instalador NSIS (electron-builder + PyInstaller) | ✅ Completa |
 
 ## Qué incluye hoy (Fases 1–3)
 
@@ -213,3 +213,34 @@ descarga, liberación), rutas 413/422/503, Whisper real con silencio y ruido (si
 está descargado), detector de voz, palabra de activación, texto hablado y la máquina de
 estados de la voz. Verificado de punta a punta en Chromium con un micrófono simulado que
 reproduce una orden grabada.
+
+## Fase 11 — Seguridad, pruebas en Windows y optimización
+
+- **CI** (`.github/workflows/jarvis.yml`): todas las pruebas del núcleo y de la interfaz
+  corren en `windows-latest` y `ubuntu-latest` en cada cambio. La primera ejecución en
+  Windows encontró dos diferencias reales (resolución del reloj monótono y carpetas
+  conocidas del sistema) que se corrigieron.
+- **Auditoría de dependencias**: `pip-audit` y `npm audit` (dependencias que se
+  distribuyen, nivel alto) bloquean el pipeline.
+- **Electron**: solo se concede el micrófono a la interfaz propia; cámara, captura del
+  navegador y demás permisos se rechazan. Sin navegación fuera de la interfaz.
+- **Privacidad y modo sin conexión**: los modelos locales ya descargados (Whisper y
+  embeddings) se cargan sin consultar internet.
+- **Recursos**: los modelos se cargan al primer uso y se liberan tras 5 (voz) o 10
+  (memoria) minutos sin uso; el micrófono solo está abierto en los modos que lo necesitan.
+
+## Fase 12 — Instalador
+
+- `core/packaging/jarvis-core.spec`: el núcleo congelado con PyInstaller (carpeta, sin
+  Python instalado en el equipo). Los modelos no se incluyen: se descargan al primer uso.
+- `desktop/electron-builder.yml`: instalador NSIS por usuario, sin administrador,
+  carpeta elegible, accesos directos y conserva los datos al desinstalar.
+- En CI (Windows): se congela el núcleo, se arranca el ejecutable y se comprueban
+  `/api/health`, `/api/state` y `/api/voice/status`; luego se genera
+  `JARVIS-Setup-<versión>.exe` como artefacto.
+- Verificado además fuera de Windows: el núcleo congelado responde y transcribe con
+  Whisper, y la aplicación empaquetada arranca su núcleo, se conecta y lo cierra al salir.
+- Pendiente fuera del código: firma digital del instalador (requiere un certificado de
+  firma de código); sin ella SmartScreen muestra una advertencia.
+
+Guía de instalación: [INSTALL.md](INSTALL.md).
