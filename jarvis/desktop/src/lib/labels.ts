@@ -6,6 +6,8 @@ export const STATUS_LABEL: Record<OrbMode, string> = {
   acting: "Ejecutando",
   waiting_confirmation: "Esperando autorización",
   offline: "Sin conexión",
+  listening: "Escuchando",
+  speaking: "Hablando",
 };
 
 export const LEVEL_LABEL: Record<number, { name: string; detail: string }> = {

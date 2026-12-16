@@ -7,6 +7,7 @@ import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL, RISK_LABEL } from "../lib/labels";
 import type { RuntimeSettings } from "../lib/protocol";
 import { Toggle } from "../components/Toggle";
+import { VoiceSection } from "./VoiceSection";
 
 const EFFORTS: { id: RuntimeSettings["effort"]; label: string }[] = [
   { id: "low", label: "Bajo — rápido y económico" },
@@ -191,6 +192,7 @@ export function SettingsView() {
         </div>
       </section>
 
+      <VoiceSection settings={settings} onSave={save} />
       <ComputerSection settings={settings} onSave={save} />
       <ProfileSection settings={settings} onSave={save} />
       <AppSection restartCore={restartCore} version={state.version} />

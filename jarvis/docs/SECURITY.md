@@ -86,9 +86,20 @@ Reglas obligatorias que implementa el motor:
 - No se guardan en disco: en el historial queda un aviso en lugar de la imagen.
 - `analyze_image_file` respeta las mismas carpetas permitidas y prohibidas que archivos.
 
+## Micrófono
+
+- Con la voz desactivada el micrófono nunca se abre; en "pulsar para hablar" solo
+  mientras grabás. En los modos de escucha continua la barra lateral muestra
+  "Micrófono activo" y la escucha se puede pausar desde Inicio.
+- El audio se transcribe en el propio equipo (Whisper local); no sale a internet ni se
+  guarda. Las frases sin la palabra de activación se descartan sin mostrarse.
+- Electron solo concede el permiso de micrófono a la interfaz de JARVIS; la cámara, la
+  captura de pantalla del navegador y cualquier otro permiso se rechazan.
+- Una orden por voz pasa por las mismas políticas y confirmaciones que una escrita.
+
 ## Parada inmediata
 
-El botón **Detener** (y el mensaje `stop` del protocolo) cancela el turno en curso:
+El botón **Detener**, "JARVIS, detente" por voz (y el mensaje `stop` del protocolo) cancela el turno en curso:
 interrumpe el streaming de Claude, rechaza cualquier confirmación pendiente y no inicia
 nuevas herramientas. Queda registrado en la auditoría.
 

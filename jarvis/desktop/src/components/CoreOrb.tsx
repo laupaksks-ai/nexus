@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { CoreState } from "../lib/protocol";
 
-export type OrbMode = CoreState | "offline";
+export type OrbMode = CoreState | "offline" | "listening" | "speaking";
 
 interface Palette {
   core: string;
@@ -18,6 +18,8 @@ const PALETTES: Record<OrbMode, Palette> = {
   thinking: { core: "#b8f1ff", ring: "#4cc9ff", glow: "rgba(76,201,255,0.55)", speed: 1.1, pulse: 2.4 },
   acting: { core: "#d4fbff", ring: "#5ee6ff", glow: "rgba(94,230,255,0.6)", speed: 1.6, pulse: 3.2 },
   waiting_confirmation: { core: "#ffe0a3", ring: "#ffb547", glow: "rgba(255,181,71,0.45)", speed: 0.5, pulse: 1.6 },
+  listening: { core: "#a8ffef", ring: "#3fe0d0", glow: "rgba(63,224,208,0.45)", speed: 0.7, pulse: 3.6 },
+  speaking: { core: "#c9f4ff", ring: "#6fd2ff", glow: "rgba(111,210,255,0.55)", speed: 0.9, pulse: 5.2 },
   offline: { core: "#5b6b7a", ring: "#34404c", glow: "rgba(52,64,76,0.25)", speed: 0.06, pulse: 0.2 },
 };
 

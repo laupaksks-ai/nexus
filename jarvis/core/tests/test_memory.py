@@ -12,6 +12,8 @@ from jarvis_core.memory.store import MemoryStore, MemoryValidationError, fts_que
 from jarvis_core.security.policy import Decision, Policy
 from jarvis_core.security.secrets_guard import SecretRejected, find_secret
 from jarvis_core.services import Services
+from types import SimpleNamespace
+from pathlib import Path
 from jarvis_core.storage.db import Database
 from jarvis_core.storage.repos import RuntimeSettings
 from jarvis_core.tools import build_registry
@@ -207,7 +209,8 @@ def test_context_block(store):
 
 
 def tools_for(store):
-    services = Services.create(config=None, db=store.db, embedder=None)  # type: ignore[arg-type]
+    config = SimpleNamespace(data_dir=Path("no-se-usa"))  # el Transcriber es perezoso: nunca toca el disco
+    services = Services.create(config=config, db=store.db, embedder=None)  # type: ignore[arg-type]
     services.memory = store
     return build_registry(services)
 

@@ -241,6 +241,15 @@ const qs = (params: Record<string, string | number | boolean | null | undefined>
   return entries.length ? `?${new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))}` : "";
 };
 
+export interface VoiceStatus {
+  available: boolean;
+  error: string | null;
+  loaded: string | null;
+  downloaded: string[];
+  model: string;
+  mode: string;
+}
+
 export class Api {
   constructor(
     private readonly baseUrl: string,
@@ -249,14 +258,15 @@ export class Api {
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let res: Response;
+    const raw = body instanceof ArrayBuffer;
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${this.token}`,
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(body !== undefined ? { "Content-Type": raw ? "application/octet-stream" : "application/json" } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(0, "No hay conexión con el núcleo de JARVIS.");
@@ -275,6 +285,14 @@ export class Api {
   }
 
   state = () => this.request<StatePayload>("GET", "/api/state");
+  voiceStatus = () => this.request<VoiceStatus>("GET", "/api/voice/status");
+  /** Audio PCM16 mono → texto. El núcleo no guarda el audio ni la transcripción. */
+  transcribe = (pcm: ArrayBuffer, rate: number) =>
+    this.request<{ text: string; model: string; duration_s: number; elapsed_s: number }>(
+      "POST",
+      `/api/voice/transcribe?rate=${rate}`,
+      pcm,
+    );
   settings = () => this.request<RuntimeSettings>("GET", "/api/settings");
   updateSettings = (patch: Partial<RuntimeSettings>) => this.request<RuntimeSettings>("PUT", "/api/settings", patch);
   models = () => this.request<{ models: { id: string; display_name: string }[] }>("GET", "/api/models");

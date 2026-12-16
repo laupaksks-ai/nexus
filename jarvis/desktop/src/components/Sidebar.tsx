@@ -1,7 +1,8 @@
-import { Bot, Brain, Briefcase, Cpu, FolderKanban, Home, MessagesSquare, Settings2, Workflow } from "lucide-react";
+import { Bot, Brain, Mic, Briefcase, Cpu, FolderKanban, Home, MessagesSquare, Settings2, Workflow } from "lucide-react";
 import type { ComponentType } from "react";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL } from "../lib/labels";
+import { useVoice } from "../lib/voice-context";
 
 export type ViewId =
   | "home"
@@ -35,6 +36,7 @@ export const NAV: NavItem[] = [
 export function Sidebar({ view, onChange }: { view: ViewId; onChange: (v: ViewId) => void }) {
   const { link, state } = useCore();
   const level = state?.autonomy_level ?? 1;
+  const { micOpen } = useVoice();
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -64,6 +66,11 @@ export function Sidebar({ view, onChange }: { view: ViewId; onChange: (v: ViewId
           );
         })}
       </nav>
+      {micOpen && (
+        <div className="sidebar-mic" role="status">
+          <Mic size={13} /> Micrófono activo
+        </div>
+      )}
       <div className="sidebar-foot">
         <div className={`link-dot link-${link}`} />
         <div>

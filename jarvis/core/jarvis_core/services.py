@@ -16,6 +16,7 @@ from .config import Config
 from .memory.store import MemoryStore
 from .storage.db import Database
 from .storage.repos import AuditRepo, ConversationRepo, SettingsRepo, UsageRepo
+from .voice.stt import Transcriber
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Services:
     settings: SettingsRepo
     routines: RoutineStore
     business: BusinessStore
+    stt: Transcriber
     # Módulos opcionales que se agregan en fases posteriores (automatización, negocio...).
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -50,4 +52,5 @@ class Services:
             settings=settings,
             routines=RoutineStore(db),
             business=BusinessStore(db, currency=lambda: settings.load().business.get("currency", "ARS")),
+            stt=Transcriber(config.data_dir / "models"),
         )

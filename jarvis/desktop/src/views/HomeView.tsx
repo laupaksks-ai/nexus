@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { CoreOrb, type OrbMode } from "../components/CoreOrb";
 import { SourceList } from "../components/SourceList";
 import { ToolCard } from "../components/ToolCard";
+import { MicButton, VoiceStatus } from "../components/VoiceControls";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL, STATUS_LABEL } from "../lib/labels";
+import { useVoice } from "../lib/voice-context";
 
 const SUGGESTIONS = ["Buenos días, JARVIS", "¿Cómo está el sistema?", "¿Qué procesos consumen más memoria?"];
 
@@ -14,7 +16,17 @@ export function HomeView({ onOpenSettings }: { onOpenSettings: () => void }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busy = chat.status !== "idle";
-  const mode: OrbMode = link === "online" ? chat.status : "offline";
+  const { view: voice } = useVoice();
+  const mode: OrbMode =
+    link !== "online"
+      ? "offline"
+      : chat.status !== "idle"
+        ? chat.status
+        : voice.speaking
+          ? "speaking"
+          : voice.phase === "hearing" || voice.phase === "awaiting" || voice.phase === "transcribing"
+            ? "listening"
+            : "idle";
   const enabledAgents = state?.agents.filter((a) => a.enabled && a.available) ?? [];
 
   useEffect(() => {
@@ -38,6 +50,7 @@ export function HomeView({ onOpenSettings }: { onOpenSettings: () => void }) {
             {STATUS_LABEL[mode]}
           </div>
         </div>
+        <VoiceStatus />
         <div className="readouts">
           <div className="readout">
             <span className="readout-k">Modelo</span>
@@ -142,6 +155,7 @@ export function HomeView({ onOpenSettings }: { onOpenSettings: () => void }) {
             maxLength={20000}
             aria-label="Mensaje para JARVIS"
           />
+          <MicButton disabled={busy || link !== "online"} />
           {busy ? (
             <button type="button" className="btn danger icon" onClick={stop} aria-label="Detener">
               <Square size={16} fill="currentColor" />

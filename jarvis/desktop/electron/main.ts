@@ -8,7 +8,7 @@
  * - Seguridad: contextIsolation, sandbox, sin nodeIntegration, navegación bloqueada,
  *   enlaces externos al navegador del sistema.
  */
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from "electron";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CoreProcess, resolveCoreLaunch } from "./core-process";
@@ -116,6 +116,36 @@ function showWindow(): void {
   mainWindow?.focus();
 }
 
+// ---------------------------------------------------------------- permisos
+
+/** La interfaz propia (archivo empaquetado o servidor de desarrollo). */
+function isOwnPage(url: string): boolean {
+  if (url.startsWith("file://")) return true;
+  try {
+    return !!DEV_URL && new URL(url).origin === new URL(DEV_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Electron concede todos los permisos por defecto. Aquí solo se permite el micrófono
+ * (nunca la cámara ni la pantalla) y solo a la interfaz de JARVIS; lo demás se rechaza.
+ */
+function restrictPermissions(): void {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const types = "mediaTypes" in details ? (details.mediaTypes ?? []) : [];
+    const audioOnly = permission === "media" && types.length > 0 && types.every((t) => t === "audio");
+    callback(audioOnly && isOwnPage(wc.getURL()));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => {
+    if (permission !== "media") return false;
+    return details.mediaType !== "video" && isOwnPage(origin || details.requestingUrl || "");
+  });
+  ses.setDisplayMediaRequestHandler((_req, callback) => callback({}));
+}
+
 // ---------------------------------------------------------------- bandeja
 
 function updateTrayTooltip(): void {
@@ -183,6 +213,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     prefs = loadPrefs();
+    restrictPermissions();
     registerIpc();
     createTray();
     createWindow();

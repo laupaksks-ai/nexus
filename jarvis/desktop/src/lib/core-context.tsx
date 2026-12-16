@@ -25,6 +25,8 @@ interface CoreContextValue {
   restartCore: (() => Promise<void>) | null;
   // Cambia cada vez que termina una rutina (las vistas lo usan para recargar).
   routineTick: number;
+  /** Escucha los eventos crudos del núcleo; devuelve la función para dejar de escuchar. */
+  subscribe: (listener: (event: ServerEvent) => void) => () => void;
 }
 
 const CoreContext = createContext<CoreContextValue | null>(null);
@@ -40,6 +42,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
   chatRef.current = chat;
   const [attempt, setAttempt] = useState(0);
   const [routineTick, setRoutineTick] = useState(0);
+  const listeners = useRef(new Set<(event: ServerEvent) => void>());
 
   // Conexión: espera a que el proceso principal declare el núcleo listo.
   useEffect(() => {
@@ -72,6 +75,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
           }
           if (event.type === "notification") notify(event.title, event.body);
           dispatch({ type: "event", event });
+          for (const fn of listeners.current) fn(event);
         },
         (status: SocketStatus) => {
           setLink(status === "open" ? "online" : status === "connecting" ? "connecting" : "offline");
@@ -144,6 +148,13 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const subscribe = useCallback((listener: (event: ServerEvent) => void) => {
+    listeners.current.add(listener);
+    return () => {
+      listeners.current.delete(listener);
+    };
+  }, []);
+
   const value: CoreContextValue = {
     api,
     link,
@@ -158,6 +169,7 @@ export function CoreProvider({ children }: { children: ReactNode }) {
     openConversation,
     restartCore,
     routineTick,
+    subscribe,
   };
   return <CoreContext.Provider value={value}>{children}</CoreContext.Provider>;
 }

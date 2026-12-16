@@ -7,7 +7,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 1 | Arquitectura, estructura, documentación | ✅ Completa |
 | 2 | Interfaz futurista (Electron + React) | ✅ Completa |
 | 3 | JARVIS CORE + Claude + herramientas del sistema + seguridad base | ✅ Completa |
-| 4 | Voz: palabra clave, Whisper, TTS, interrupción | ⏳ Siguiente |
+| 4 | Voz: palabra clave, Whisper, TTS, interrupción | ✅ Completa |
 | 5 | Memoria persistente (SQLite + FTS5 + embeddings) | ✅ Completa |
 | 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | ✅ Completa* |
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | ✅ Completa |
@@ -170,11 +170,46 @@ herramientas no se ofrecen a Claude, la vista Negocio no aparece y la API respon
 - **Informes**: hoy, semana, mes, año o rango: ingresos, egresos, balance, por
   categoría, mejores clientes, reparaciones abiertas y stock bajo. Sin datos, lo dice.
 
-## Criterios de aceptación de la Fase 4 (próxima)
+## Fase 4 — Voz
 
-- Palabra de activación "JARVIS" con `openwakeword` (modelo personalizado) y umbral configurable.
-- STT local con `faster-whisper` (`small`, español), VAD para fin de frase.
-- TTS con SAPI (voces instaladas en Windows), volumen, selección de voz, modo silencioso.
-- Interrupción: si el usuario habla durante la respuesta, se corta el audio.
-- El micrófono sólo está abierto con escucha activada; indicador visible en la interfaz.
-- Pruebas: pipeline con audio pregrabado, máquina de estados de escucha.
+**Reconocimiento (núcleo)**: `voice/stt.py` usa `faster-whisper` en la CPU (int8), con el
+modelo elegido en Configuración (`tiny`, `base`, `small`, `medium`). Se descarga una sola
+vez en la carpeta de datos, se carga al primer uso y se libera tras 5 minutos sin uso.
+`POST /api/voice/transcribe` recibe PCM16 mono (o WAV) y devuelve el texto; el filtro VAD
+de Whisper descarta silencios y ruidos, y la pista con la palabra de activación mejora su
+grafía sin inventarla (si Whisper solo repite la pista, se descarta). El audio y el texto
+no se guardan ni se auditan.
+
+**Escucha (interfaz)**: el micrófono se captura a 16 kHz con un AudioWorklet; un detector
+de voz por energía con piso de ruido adaptativo y sensibilidad configurable corta frases
+(300 ms de margen previo, fin tras 0,7 s de silencio, máximo 30 s). Modos:
+
+- **Desactivada**: el micrófono nunca se abre.
+- **Pulsar para hablar**: botón del micrófono o Ctrl+Espacio; se abre solo mientras grabás.
+- **Palabra de activación**: cada frase se transcribe en el equipo y solo se actúa si
+  empieza con la palabra (tolerante a "Yarvis", "Harvis", "Járvis", "Jarbis"…). "JARVIS"
+  solo deja 8 s para decir la orden. Lo demás se descarta sin mostrarse.
+- **Conversación continua**: todo lo que digas se envía.
+
+"JARVIS, detente" (o para, basta, cancelá, stop) detiene el turno en curso y calla la voz.
+
+**Respuestas habladas**: voces instaladas en Windows (SAPI/OneCore) mediante
+`speechSynthesis` de Chromium, sin servicios externos: selección de voz, velocidad,
+volumen, leer solo cuando se habló por voz / siempre / nunca, y modo silencioso. Se lee el
+texto final del turno sin Markdown, enlaces ni código. Las rutinas nunca se leen.
+**Interrupción**: si empezás a hablar mientras JARVIS habla, se calla; mientras habla, el
+umbral del detector se triplica para no reaccionar a su propia voz.
+
+**Indicadores**: núcleo visual en modo "Escuchando"/"Hablando", línea de estado con lo
+último oído, "Micrófono activo" en la barra lateral y botón para pausar la escucha.
+
+**Decisión frente al plan original**: en lugar de `openwakeword` (necesita entrenar un
+modelo propio para "JARVIS"), la palabra se detecta sobre la transcripción local. Es más
+costoso en CPU con escucha continua (cada frase se transcribe), pero no requiere modelos
+adicionales y permite cambiar la palabra desde Configuración.
+
+**Pruebas**: decodificación de audio, transcriptor con modelo falso (eco de la pista,
+descarga, liberación), rutas 413/422/503, Whisper real con silencio y ruido (si el modelo
+está descargado), detector de voz, palabra de activación, texto hablado y la máquina de
+estados de la voz. Verificado de punta a punta en Chromium con un micrófono simulado que
+reproduce una orden grabada.

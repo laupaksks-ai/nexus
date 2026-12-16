@@ -12,7 +12,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -33,6 +33,7 @@ from .storage.repos import RuntimeSettings
 from .tools import AGENTS, build_registry
 from .tools.base import ToolRegistry
 from .tools.system import system_snapshot
+from .voice.stt import STTError
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ def create_app(
                 unload = getattr(memory.embedder, "maybe_unload", None)
                 if unload is not None:
                     await asyncio.to_thread(unload)
+                await asyncio.to_thread(services.stt.maybe_unload)
         except asyncio.CancelledError:
             pass
         except Exception:
@@ -129,8 +131,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        if memory.embedder is not None:
-            background.add(asyncio.create_task(maintenance()))
+        background.add(asyncio.create_task(maintenance()))
         background.add(asyncio.create_task(scheduler.loop()))
         yield
         for task in background:
@@ -447,6 +448,32 @@ def create_app(
     @app.get("/api/routines/runs", dependencies=auth)
     def routines_runs(routine_id: int | None = None, limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"runs": routines.runs(routine_id, limit=limit)}
+
+    # ---------------------------------------------------------------- voz
+
+    MAX_AUDIO_BYTES = 4 * 1024 * 1024  # ~2 min de PCM16 a 16 kHz; el núcleo acepta 60 s
+
+    @app.get("/api/voice/status", dependencies=auth)
+    def voice_status() -> dict:
+        voice = settings_repo.load().voice
+        return {**services.stt.status(), "model": voice.get("stt_model"), "mode": voice.get("mode")}
+
+    @app.post("/api/voice/transcribe", dependencies=auth)
+    async def voice_transcribe(request: Request, rate: int = Query(16000, ge=8000, le=48000)) -> dict:
+        """Audio PCM16 mono (o WAV) → texto. El audio y el texto no se guardan ni se auditan."""
+        if int(request.headers.get("content-length") or 0) > MAX_AUDIO_BYTES:
+            raise HTTPException(413, "Audio demasiado grande")
+        data = await request.body()
+        if len(data) > MAX_AUDIO_BYTES:
+            raise HTTPException(413, "Audio demasiado grande")
+        settings = settings_repo.load()
+        voice = settings.voice
+        try:
+            return await asyncio.to_thread(
+                services.stt.transcribe, data, sample_rate=rate, model=voice.get("stt_model", "small"),
+                language="en" if settings.language == "en" else "es", wake_word=voice.get("wake_word", "jarvis"))
+        except STTError as exc:
+            raise HTTPException(503 if exc.unavailable else 422, str(exc)) from exc
 
     # ---------------------------------------------------------------- negocio (módulo opcional)
 

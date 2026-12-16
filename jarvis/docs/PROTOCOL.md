@@ -39,7 +39,8 @@ en la variable de entorno `JARVIS_SESSION_TOKEN`.
 | PUT / DELETE | `/api/routines/{id}` | modificar, pausar (`enabled: false`) o eliminar (409 si está corriendo) |
 | POST | `/api/routines/{id}/run` | ejecutar ahora (409 si JARVIS está ocupado) |
 | GET | `/api/routines/runs?routine_id=&limit=` | historial de ejecuciones |
-
+| GET | `/api/voice/status` | `{available, error, loaded, downloaded[], model, mode}` |
+| POST | `/api/voice/transcribe?rate=16000` | cuerpo: PCM16 mono little-endian (o WAV), 0,2–60 s, máx. 4 MB → `{text, language, model, duration_s, elapsed_s}`; 413 grande, 422 audio inválido, 503 sin reconocimiento |
 | GET | `/api/business/summary?period=today\|week\|month\|year` o `?from=&to=` | informe del negocio (importes en centavos) |
 | GET / POST | `/api/business/transactions` | movimientos (`from`, `to`, `kind`) / registrar `{kind, amount, description, category?, client?, repair_id?, date?}` |
 | POST | `/api/business/transactions/preview` | valida y devuelve el movimiento normalizado y su texto, sin guardar |

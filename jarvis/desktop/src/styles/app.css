@@ -2096,3 +2096,118 @@ textarea {
 .task-form input[type="date"] {
   color-scheme: dark;
 }
+
+/* ---------------------------------------------------------------- voz */
+
+.orb-status.mode-listening {
+  color: #3fe0d0;
+  border-color: rgba(63, 224, 208, 0.5);
+}
+
+.orb-status.mode-listening .orb-status-dot,
+.orb-status.mode-speaking .orb-status-dot {
+  animation: blink 0.6s infinite;
+}
+
+.voice-status {
+  width: min(100%, 380px);
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.voice-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-heard {
+  color: var(--ice);
+  font-style: italic;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-error {
+  color: var(--amber);
+}
+
+.mic-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.5;
+}
+
+.mic-dot.on {
+  background: #3fe0d0;
+  opacity: 1;
+  box-shadow: 0 0 8px #3fe0d0;
+}
+
+.mic-btn {
+  border: 1px solid var(--line-strong);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cyan);
+}
+
+.mic-btn.live {
+  color: #3fe0d0;
+  border-color: rgba(63, 224, 208, 0.55);
+}
+
+.mic-btn.recording {
+  color: #02050a;
+  background: #3fe0d0;
+  border-color: #3fe0d0;
+  box-shadow: 0 0 0 4px rgba(63, 224, 208, 0.18);
+  animation: blink 1.2s infinite;
+}
+
+.sidebar-mic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0 10px;
+  padding: 6px 10px;
+  border: 1px solid rgba(63, 224, 208, 0.4);
+  border-radius: 8px;
+  font-size: 12px;
+  color: #3fe0d0;
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.range-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--blue);
+}
+
+.sidebar-mic + .sidebar-foot {
+  margin-top: 0;
+}
+
+.levels-4 {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 14px;
+}
+
+.sub-title svg {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.field.spaced {
+  margin-top: 14px;
+}

@@ -1,13 +1,13 @@
 # J.A.R.V.I.S. — Asistente de IA para Windows
 
-Asistente personal de escritorio para Windows 10/11: conversa, razona con Claude,
-consulta el estado del equipo y (en próximas fases) escucha, recuerda, ve la pantalla,
-investiga y ejecuta tareas, siempre bajo un motor de permisos que tú controlas.
+Asistente personal de escritorio para Windows 10/11: conversa por texto o por voz,
+razona con Claude, recuerda, controla el equipo, ve la pantalla cuando se lo pedís,
+investiga en la web, ejecuta rutinas programadas y, opcionalmente, lleva las cuentas de
+un negocio, siempre bajo un motor de permisos que tú controlas.
 
-> **Estado: Fases 1–3 completas** (arquitectura, interfaz, núcleo + Claude).
-> Ver [docs/ROADMAP.md](docs/ROADMAP.md) para lo que existe hoy y lo que viene.
-> Nada en la interfaz simula funciones que aún no existen: las secciones futuras
-> aparecen deshabilitadas con la fase en que llegan.
+> **Estado: Fases 1–10 completas.** Pendientes: CI en Windows y endurecimiento (11) e
+> instalador (12). Ver [docs/ROADMAP.md](docs/ROADMAP.md).
+> Nada en la interfaz simula funciones que aún no existen.
 
 | Documento | Contenido |
 |---|---|
@@ -66,6 +66,10 @@ El instalador NSIS (núcleo empaquetado con PyInstaller) llega en la Fase 12.
 - Si una acción requiere permiso, aparece **Autorización requerida**: Autorizar,
   Rechazar (o Esc). Sin respuesta en 120 s se rechaza.
 - **Detener** (cuadrado rojo) corta el turno en curso al instante.
+- **Voz** (Configuración → Voz): pulsar para hablar (Ctrl+Espacio), palabra de activación
+  ("JARVIS, ¿qué tengo hoy?") o conversación continua. El reconocimiento es local
+  (Whisper; el modelo se descarga una vez) y las respuestas se leen con las voces de
+  Windows. "JARVIS, detente" corta lo que esté haciendo.
 - **Sistema** muestra métricas reales, el registro de acciones y el consumo de tokens.
 - **Configuración**: clave, modelo, esfuerzo, nivel de autonomía, herramientas
   permitidas/bloqueadas, agentes, perfil, inicio con Windows y bandeja.
