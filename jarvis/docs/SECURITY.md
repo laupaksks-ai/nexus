@@ -37,6 +37,20 @@ Reglas obligatorias que implementa el motor:
   parámetros exactos.
 - Si la confirmación no llega en el tiempo configurado (por defecto 120 s), se trata como **rechazo**.
 
+## Archivos y equipo
+
+- Las herramientas de archivos sólo operan dentro de las **carpetas permitidas**
+  (Configuración → Equipo); por defecto, la carpeta del usuario sin AppData.
+- Prohibido siempre: almacenes de credenciales de Windows, `.ssh`, `.aws`, `.gnupg`,
+  perfiles de navegadores, archivos `.env`, llaves (`.pem`, `.key`, `.pfx`…), bases de
+  contraseñas (`.kdbx`) y la configuración/datos del propio JARVIS (escritura).
+- Nunca se sobrescribe sin autorización; borrar envía a la Papelera y pregunta siempre.
+- Ejecutables, scripts e instaladores sólo se abren con autorización.
+- Comandos: únicamente los de la lista autorizada, ejecutados sin shell.
+- Enter en apps de mensajería, correo o navegadores requiere autorización (puede enviar
+  un mensaje o confirmar una compra), y `request_authorization` cubre los pasos
+  irreversibles hechos con clics.
+
 ## Parada inmediata
 
 El botón **Detener** (y el mensaje `stop` del protocolo) cancela el turno en curso:

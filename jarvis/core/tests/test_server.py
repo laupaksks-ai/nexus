@@ -53,10 +53,11 @@ def test_conversation_streams_and_persists(make_client):
     deltas = "".join(e["text"] for e in events if e["type"] == "assistant_delta")
     assert deltas.strip() == "Buenos días. Todo en orden."
     # nivel 1 por defecto: sólo herramientas de lectura
-    assert set(provider.calls[0]["tools"]) == {
-        "get_datetime", "get_system_status", "list_processes",
-        "recall", "list_memories", "list_projects", "list_tasks",
-    }
+    offered = set(provider.calls[0]["tools"])
+    registry = client.app.state.coordinator.registry
+    assert {"get_datetime", "get_system_status", "recall", "list_tasks", "search_files"} <= offered
+    assert all(registry.get(name).risk.label == "read" for name in offered)
+    assert "delete_path" not in offered and "remember" not in offered
 
     detail = client.get(f"/api/conversations/{conv['conversation_id']}").json()
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]

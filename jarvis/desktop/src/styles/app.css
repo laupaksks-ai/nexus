@@ -1893,3 +1893,51 @@ textarea {
 .empty-page.compact {
   padding: 28px 0;
 }
+
+/* ------------------------------------------------------------ computer settings */
+
+.chip-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ice);
+}
+
+.command-form {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 2fr) minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.command-form input:not([type="checkbox"]) {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ice);
+  font: inherit;
+  outline: none;
+}
+
+.command-form input:focus {
+  border-color: var(--blue);
+}
+
+.panel .sub-title {
+  margin-top: 18px;
+}

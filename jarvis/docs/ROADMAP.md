@@ -9,7 +9,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 3 | JARVIS CORE + Claude + herramientas del sistema + seguridad base | ✅ Completa |
 | 4 | Voz: palabra clave, Whisper, TTS, interrupción | ⏳ Siguiente |
 | 5 | Memoria persistente (SQLite + FTS5 + embeddings) | ✅ Completa |
-| 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | Pendiente |
+| 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | ✅ Completa* |
 | 7 | Visión (capturas visibles y bajo demanda + Claude visión) | Pendiente |
 | 8 | Investigación web y agentes Research/Developer | Pendiente |
 | 9 | Automatizaciones y tareas programadas + notificaciones | Pendiente |
@@ -69,6 +69,38 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
   prioridad, filtro por proyecto y completadas.
 - Respuestas con fuentes y herramientas con miniatura de lo analizado (para las fases
   de investigación y visión).
+
+## Fase 6 — Control de Windows
+
+**Archivos** (todo SO): listar, buscar por nombre sin importar tildes o con comodines,
+leer texto, crear carpetas, escribir (crear / agregar / reemplazar con autorización),
+copiar y mover sin sobrescribir nunca, ordenar una carpeta por tipo (primero muestra el
+plan), borrar a la Papelera (siempre con autorización), abrir con la app predeterminada
+(ejecutables con autorización) y abrir URLs.
+
+**Guardia de rutas** (`security/paths.py`): carpetas permitidas configurables (por
+defecto la del usuario sin AppData), alias en español (escritorio, documentos,
+descargas…; respeta OneDrive vía `SHGetKnownFolderPath`), rutas resueltas antes de
+comprobar (sin escapes por `..` ni enlaces), credenciales / llaves / perfiles de
+navegador prohibidos, y la configuración y los datos de JARVIS de sólo lectura.
+
+**Escritorio** (Windows, ctypes): abrir apps del menú Inicio (incluye apps de la Store,
+vía `Get-StartApps`) y *App Paths* con búsqueda difusa, alias propios; listar, enfocar,
+minimizar/maximizar/restaurar y cerrar ventanas; escribir texto Unicode y atajos con
+`SendInput`; mouse; volumen (pycaw, o teclas multimedia como respaldo).
+
+**Procesos y comandos**: forzar el cierre de procesos (sensible; los críticos de Windows
+y el propio JARVIS, prohibidos); comandos sólo de la lista autorizada, sin shell, con
+tiempo límite y salida acotada; palabras destructivas elevan el riesgo.
+
+**Protección contra envíos**: Enter o texto con salto de línea en apps de mensajería,
+correo o navegadores pasa a sensible; `request_authorization` para el paso irreversible
+de cualquier flujo (enviar, publicar, pagar).
+
+\* Las funciones Win32 (ventanas, teclado, mouse, volumen, menú Inicio) compilan y
+tienen pruebas en vivo de sólo lectura que corren en Windows; la integración continua en
+`windows-latest` se agrega en la Fase 11. En este entorno de desarrollo (Linux) se
+probaron archivos, rutas, riesgos, comandos y procesos.
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

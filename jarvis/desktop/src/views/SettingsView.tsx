@@ -2,6 +2,7 @@ import { CheckCircle2, KeyRound, RotateCcw, ShieldCheck, Trash2 } from "lucide-r
 import { useCallback, useEffect, useState } from "react";
 import type { SecretStatus } from "../lib/api";
 import { bridge } from "../lib/bridge";
+import { splitArgs } from "../lib/args";
 import { useCore } from "../lib/core-context";
 import { LEVEL_LABEL, RISK_LABEL } from "../lib/labels";
 import type { RuntimeSettings } from "../lib/protocol";
@@ -99,6 +100,7 @@ export function SettingsView() {
               <th>Agente</th>
               <th>Riesgo</th>
               <th>Sin confirmar (nivel 2)</th>
+              <th>Pedir permiso siempre</th>
               <th>Bloquear</th>
             </tr>
           </thead>
@@ -128,6 +130,23 @@ export function SettingsView() {
                       />
                     ) : (
                       <span className="muted small">{t.risk === "read" ? "No requiere" : "Siempre confirma"}</span>
+                    )}
+                  </td>
+                  <td>
+                    {t.risk === "sensitive" ? (
+                      <span className="muted small">Siempre</span>
+                    ) : (
+                      <Toggle
+                        checked={settings.confirmlist.includes(t.name)}
+                        label={`Pedir permiso siempre para ${t.name}`}
+                        onChange={(v) =>
+                          void save({
+                            confirmlist: v
+                              ? [...settings.confirmlist, t.name]
+                              : settings.confirmlist.filter((n) => n !== t.name),
+                          })
+                        }
+                      />
                     )}
                   </td>
                   <td>
@@ -171,6 +190,7 @@ export function SettingsView() {
         </div>
       </section>
 
+      <ComputerSection settings={settings} onSave={save} />
       <ProfileSection settings={settings} onSave={save} />
       <AppSection restartCore={restartCore} version={state.version} />
     </div>
@@ -443,6 +463,197 @@ function AppSection({ restartCore, version }: { restartCore: (() => Promise<void
           </button>
         )}
       </div>
+    </section>
+  );
+}
+
+function ComputerSection({
+  settings,
+  onSave,
+}: {
+  settings: RuntimeSettings;
+  onSave: (p: Partial<RuntimeSettings>, ok?: string) => Promise<void>;
+}) {
+  const [root, setRoot] = useState("");
+  const [alias, setAlias] = useState({ name: "", target: "" });
+  const [cmd, setCmd] = useState({ name: "", line: "", description: "", safe: false });
+  const cmdName = cmd.name.trim().toLowerCase().replace(/\s+/g, "_");
+
+  return (
+    <section className="panel">
+      <h2 className="panel-title">Equipo: carpetas, aplicaciones y comandos</h2>
+
+      <h3 className="sub-title">Carpetas permitidas</h3>
+      <p className="muted small">
+        JARVIS sólo lee y modifica archivos dentro de estas carpetas. Vacío = tu carpeta de usuario (sin AppData). Las
+        carpetas de credenciales, llaves y navegadores están prohibidas siempre.
+      </p>
+      <ul className="chip-list">
+        {settings.allowed_roots.length === 0 && <li className="muted small">Carpeta de usuario (predeterminado)</li>}
+        {settings.allowed_roots.map((r) => (
+          <li key={r} className="chip-item mono">
+            {r}
+            <button
+              type="button"
+              className="btn icon ghost"
+              aria-label={`Quitar ${r}`}
+              onClick={() => void onSave({ allowed_roots: settings.allowed_roots.filter((x) => x !== r) }, "Carpeta quitada")}
+            >
+              <Trash2 size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!root.trim()) return;
+          void onSave({ allowed_roots: [...settings.allowed_roots, root.trim()] }, "Carpeta agregada").then(() => setRoot(""));
+        }}
+      >
+        <input value={root} onChange={(e) => setRoot(e.target.value)} placeholder="C:\Users\vos\Proyectos o D:\Trabajo" maxLength={399} />
+        <button type="submit" className="btn small ghost" disabled={!root.trim()}>
+          Agregar
+        </button>
+      </form>
+
+      <h3 className="sub-title">Alias de aplicaciones</h3>
+      <p className="muted small">
+        JARVIS encuentra solo las apps del menú Inicio. Usá alias para programas portables o nombres propios («el sistema
+        de facturación»).
+      </p>
+      {Object.keys(settings.apps).length > 0 && (
+        <table className="table">
+          <tbody>
+            {Object.entries(settings.apps).map(([k, v]) => (
+              <tr key={k}>
+                <td>{k}</td>
+                <td className="mono clip">{v}</td>
+                <td className="num">
+                  <button
+                    type="button"
+                    className="btn icon ghost"
+                    aria-label={`Quitar alias ${k}`}
+                    onClick={() => {
+                      const next = { ...settings.apps };
+                      delete next[k];
+                      void onSave({ apps: next }, "Alias quitado");
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!alias.name.trim() || !alias.target.trim()) return;
+          void onSave({ apps: { ...settings.apps, [alias.name.trim()]: alias.target.trim() } }, "Alias guardado").then(() =>
+            setAlias({ name: "", target: "" }),
+          );
+        }}
+      >
+        <input value={alias.name} onChange={(e) => setAlias({ ...alias, name: e.target.value })} placeholder="Nombre" maxLength={60} />
+        <input
+          value={alias.target}
+          onChange={(e) => setAlias({ ...alias, target: e.target.value })}
+          placeholder="Ruta del programa, archivo o URL"
+          maxLength={399}
+        />
+        <button type="submit" className="btn small ghost" disabled={!alias.name.trim() || !alias.target.trim()}>
+          Agregar
+        </button>
+      </form>
+
+      <h3 className="sub-title">Comandos autorizados</h3>
+      <p className="muted small">
+        JARVIS sólo ejecuta estos comandos, por nombre y sin consola intermedia. Los no marcados como seguros, y los que
+        contengan palabras como del, rm, format o shutdown, piden autorización siempre.
+      </p>
+      {settings.commands.length > 0 && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Comando</th>
+              <th>Seguro</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {settings.commands.map((c) => (
+              <tr key={c.name}>
+                <td className="mono" title={c.description}>
+                  {c.name}
+                </td>
+                <td className="mono clip">{c.argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ")}</td>
+                <td>
+                  <Toggle
+                    checked={c.safe}
+                    label={`Marcar ${c.name} como seguro`}
+                    onChange={(v) =>
+                      void onSave({ commands: settings.commands.map((x) => (x.name === c.name ? { ...x, safe: v } : x)) })
+                    }
+                  />
+                </td>
+                <td className="num">
+                  <button
+                    type="button"
+                    className="btn icon ghost"
+                    aria-label={`Quitar comando ${c.name}`}
+                    onClick={() => void onSave({ commands: settings.commands.filter((x) => x.name !== c.name) }, "Comando quitado")}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form
+        className="command-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const argv = splitArgs(cmd.line);
+          if (!cmdName || argv.length === 0) return;
+          void onSave(
+            {
+              commands: [
+                ...settings.commands.filter((x) => x.name !== cmdName),
+                { name: cmdName, argv, safe: cmd.safe, description: cmd.description.trim() },
+              ],
+            },
+            "Comando guardado",
+          ).then(() => setCmd({ name: "", line: "", description: "", safe: false }));
+        }}
+      >
+        <input value={cmd.name} onChange={(e) => setCmd({ ...cmd, name: e.target.value })} placeholder="nombre_corto" maxLength={64} />
+        <input
+          value={cmd.line}
+          onChange={(e) => setCmd({ ...cmd, line: e.target.value })}
+          placeholder='git -C "C:\Proyectos\tienda" pull'
+          maxLength={1000}
+        />
+        <input
+          value={cmd.description}
+          onChange={(e) => setCmd({ ...cmd, description: e.target.value })}
+          placeholder="Para qué sirve"
+          maxLength={200}
+        />
+        <label className="check">
+          <input type="checkbox" checked={cmd.safe} onChange={(e) => setCmd({ ...cmd, safe: e.target.checked })} /> Seguro
+        </label>
+        <button type="submit" className="btn small ghost" disabled={!/^[a-z0-9_]{1,64}$/.test(cmdName) || !cmd.line.trim()}>
+          Agregar
+        </button>
+      </form>
     </section>
   );
 }
