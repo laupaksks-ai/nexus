@@ -51,6 +51,14 @@ Reglas obligatorias que implementa el motor:
   un mensaje o confirmar una compra), y `request_authorization` cubre los pasos
   irreversibles hechos con clics.
 
+## Capturas de pantalla
+
+- Sólo bajo demanda: no hay captura continua ni en segundo plano.
+- Piden permiso siempre por defecto (se puede cambiar en Configuración → Permisos) y la
+  interfaz muestra la miniatura de lo capturado.
+- No se guardan en disco: en el historial queda un aviso en lugar de la imagen.
+- `analyze_image_file` respeta las mismas carpetas permitidas y prohibidas que archivos.
+
 ## Parada inmediata
 
 El botón **Detener** (y el mensaje `stop` del protocolo) cancela el turno en curso:

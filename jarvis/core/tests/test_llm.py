@@ -114,3 +114,57 @@ def test_missing_credentials_is_not_configured(monkeypatch, tmp_path):
         p = ClaudeProvider(api_key=None, model="claude-opus-5-5", effort="low")
         asyncio.run(p.stream_turn(system="s", messages=[{"role": "user", "content": "x"}], tools=[], on_text=noop))
     assert info.value.code == "not_configured"
+
+
+def test_server_calls_reported_during_stream_and_failures_stay_failures():
+    msg = BetaMessage.model_validate({
+        "id": "msg_2", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+        "stop_reason": "end_turn", "stop_sequence": None,
+        "content": [
+            {"type": "server_tool_use", "id": "srv_1", "name": "web_search", "input": {"query": "dólar hoy"}},
+            {"type": "web_search_tool_result", "tool_use_id": "srv_1",
+             "content": {"type": "web_search_tool_result_error", "error_code": "max_uses_exceeded"}},
+            {"type": "text", "text": "No pude buscar."},
+        ],
+        "usage": {"input_tokens": 5, "output_tokens": 3},
+    })
+    stream = FakeStream([
+        SimpleNamespace(type="content_block_stop", content_block=msg.content[0]),
+        SimpleNamespace(type="content_block_stop", content_block=msg.content[1]),
+        SimpleNamespace(type="text", text="No pude buscar."),
+    ], msg)
+    stream.current_message_snapshot = msg
+    order = []
+
+    async def on_text(t):
+        order.append(("text", t))
+
+    async def on_call(c):
+        order.append(("call", c["id"], c["ok"], c["summary"]))
+
+    result = asyncio.run(provider_with(stream, {}).stream_turn(
+        system="s", messages=[], tools=[], on_text=on_text, on_server_call=on_call))
+    assert order == [("call", "srv_1", False, "Búsqueda fallida (max_uses_exceeded)"), ("text", "No pude buscar.")]
+    assert result.server_calls[0]["ok"] is False
+
+
+def test_coordinator_reports_each_server_call_once(make_client):
+    from jarvis_core.brain.llm import TurnResult
+
+    from .conftest import TOKEN, ScriptedProvider, collect_until
+
+    src = [{"url": "https://example.org/a", "title": "A"}]
+    call = {"id": "s1", "tool": "web_search", "input": {"query": "q"}, "ok": True, "summary": "1 resultados",
+            "sources": src}
+    turn = TurnResult([{"type": "text", "text": "Según A, sí."}], "end_turn", "claude-opus-5-5", "Según A, sí.", [],
+                      {"input_tokens": 1, "output_tokens": 1}, server_calls=[call], sources=src)
+    client = make_client(ScriptedProvider([turn]))
+    with client.websocket_connect(f"/ws?token={TOKEN}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "user_message", "text": "¿es cierto?"})
+        events = collect_until(ws, {"assistant_done"})
+    kinds = [e["type"] for e in events if e["type"] in ("tool_call", "assistant_delta")]
+    assert kinds[0] == "tool_call" and kinds.count("tool_call") == 1  # antes del texto, sin duplicar
+    assert events[-1]["sources"] == src
+    audit = [e for e in client.get("/api/audit").json()["entries"] if e["tool"] == "web_search"]
+    assert len(audit) == 1

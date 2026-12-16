@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis-core"
-version = "0.6.0"
+version = "0.7.0"
 description = "JARVIS CORE: motor de inteligencia, seguridad y herramientas del asistente J.A.R.V.I.S."
 requires-python = ">=3.11"
 dependencies = [
@@ -16,7 +16,9 @@ dependencies = [
   "keyring>=25.0",
   "jsonschema>=4.21",
   "fastembed>=0.4",      # búsqueda semántica local de la memoria (ONNX, sin GPU)
-  "send2trash>=1.8",     # borrar = enviar a la Papelera de reciclaje
+  "send2trash>=1.8",
+  "mss>=9.0",            # capturas de pantalla
+  "pillow>=10.0",     # borrar = enviar a la Papelera de reciclaje
   "pycaw>=20240210; sys_platform == 'win32'",   # volumen exacto del sistema
   "comtypes>=1.4; sys_platform == 'win32'",
 ]

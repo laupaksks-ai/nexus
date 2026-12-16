@@ -571,6 +571,23 @@ function ComputerSection({
         </button>
       </form>
 
+      <h3 className="sub-title">Visión</h3>
+      <p className="muted small">
+        Las capturas se toman sólo cuando hacen falta, se muestran en la conversación y piden permiso mientras
+        «capture_screen» y «capture_window» tengan activado «Pedir permiso siempre» (arriba).
+      </p>
+      <label className="field">
+        <span className="field-label">Resolución enviada a Claude</span>
+        <select
+          value={settings.vision.max_width}
+          onChange={(e) => void onSave({ vision: { max_width: Number(e.target.value) } }, "Resolución guardada")}
+        >
+          <option value={1024}>1024 px — más rápido y económico</option>
+          <option value={1568}>1568 px — recomendado</option>
+          <option value={2048}>2048 px — más detalle (texto pequeño)</option>
+        </select>
+      </label>
+
       <h3 className="sub-title">Comandos autorizados</h3>
       <p className="muted small">
         JARVIS sólo ejecuta estos comandos, por nombre y sin consola intermedia. Los no marcados como seguros, y los que

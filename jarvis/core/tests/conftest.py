@@ -61,7 +61,7 @@ class ScriptedProvider:
         self.script = list(script)
         self.calls: list[dict[str, Any]] = []
 
-    async def stream_turn(self, *, system, messages, tools, on_text, server_tools=None):
+    async def stream_turn(self, *, system, messages, tools, on_text, server_tools=None, on_server_call=None):
         self.calls.append({"system": system, "messages": [dict(m) for m in messages],
                            "tools": [t["name"] for t in tools], "server_tools": [t["name"] for t in (server_tools or [])]})
         step = self.script.pop(0)
@@ -69,6 +69,9 @@ class ScriptedProvider:
             step = await step()
         if isinstance(step, LLMError):
             raise step
+        if on_server_call is not None:  # como la API: las búsquedas terminan antes del texto
+            for call in step.server_calls[:1]:
+                await on_server_call(call)
         for word in step.text.split(" "):
             if word:
                 await on_text(word + " ")

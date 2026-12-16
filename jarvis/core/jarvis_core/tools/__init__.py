@@ -21,11 +21,12 @@ def build_registry(services: Services | None = None) -> ToolRegistry:
     registry = ToolRegistry()
     system.register(registry)
     if services is not None:
-        from . import computer, files, memory
+        from . import computer, files, memory, vision
 
         memory.register(registry, services)
         files.register(registry, services)
         computer.register(registry, services)
+        vision.register(registry, services)
     return registry
 
 

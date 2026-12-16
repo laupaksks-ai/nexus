@@ -17,6 +17,16 @@ shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 ole32 = ctypes.WinDLL("ole32", use_last_error=True)
 dwmapi = ctypes.WinDLL("dwmapi")
 
+# Coordenadas reales en pantallas con escala (125 %, 150 %...): capturas, mouse y
+# ventanas comparten el mismo sistema de píxeles.
+try:
+    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+except (AttributeError, OSError):
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+    except (AttributeError, OSError):
+        pass
+
 # ---------------------------------------------------------------- carpetas conocidas
 
 KNOWN_FOLDERS = {
@@ -136,6 +146,22 @@ def focus_window(hwnd: int) -> bool:
     ok = bool(user32.SetForegroundWindow(hwnd))
     time.sleep(0.05)
     return ok
+
+
+class RECT(ctypes.Structure):
+    _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG), ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+
+def window_rect(hwnd: int) -> tuple[int, int, int, int]:
+    """Rectángulo visible de la ventana (sin la sombra): izquierda, arriba, ancho, alto."""
+    r = RECT()
+    if dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(r),
+                                    ctypes.sizeof(r)) != 0:
+        user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
 
 
 def window_action(hwnd: int, action: str) -> bool:

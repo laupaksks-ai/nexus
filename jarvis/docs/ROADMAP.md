@@ -10,7 +10,7 @@ Cada fase se cierra sólo con pruebas automatizadas verdes y documentación al d
 | 4 | Voz: palabra clave, Whisper, TTS, interrupción | ⏳ Siguiente |
 | 5 | Memoria persistente (SQLite + FTS5 + embeddings) | ✅ Completa |
 | 6 | Control de Windows (apps, ventanas, archivos, teclado/mouse) | ✅ Completa* |
-| 7 | Visión (capturas visibles y bajo demanda + Claude visión) | Pendiente |
+| 7 | Visión (capturas visibles y bajo demanda + Claude visión) | ✅ Completa |
 | 8 | Investigación web y agentes Research/Developer | Pendiente |
 | 9 | Automatizaciones y tareas programadas + notificaciones | Pendiente |
 | 10 | Gestión empresarial | Pendiente |
@@ -101,6 +101,26 @@ de cualquier flujo (enviar, publicar, pagar).
 tienen pruebas en vivo de sólo lectura que corren en Windows; la integración continua en
 `windows-latest` se agrega en la Fase 11. En este entorno de desarrollo (Linux) se
 probaron archivos, rutas, riesgos, comandos y procesos.
+
+## Fase 7 — Visión
+
+**Herramientas** (agente Vision):
+- `capture_screen`: captura bajo demanda (pantalla completa, un monitor o una región),
+  con `mss`; se reduce al ancho configurado (1024 / 1568 / 2048 px) y se envía a Claude
+  como JPEG junto con la escala para convertir coordenadas de la imagen a la pantalla real.
+- `capture_window` (Windows): captura sólo una ventana por título, usando el marco real
+  de DWM y conciencia de DPI por monitor.
+- `analyze_image_file`: analiza una imagen dentro de las carpetas permitidas.
+
+**Visible y configurable**: `capture_screen` y `capture_window` están en la lista
+"Pedir permiso siempre" por defecto (incluso en nivel 1); la interfaz muestra una
+miniatura de exactamente lo que JARVIS vio en la tarjeta de la herramienta.
+
+**Privacidad**: las capturas sólo existen en memoria durante el turno que las usa. En el
+historial guardado (SQLite) se reemplazan por un aviso; nunca se escriben en disco.
+
+**Investigación en vivo**: las búsquedas web del servidor se informan durante el
+streaming, así sus tarjetas y fuentes aparecen antes de la respuesta.
 
 ## Criterios de aceptación de la Fase 4 (próxima)
 

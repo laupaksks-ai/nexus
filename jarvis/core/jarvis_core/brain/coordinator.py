@@ -182,6 +182,11 @@ class Coordinator:
             async def on_text(chunk: str) -> None:
                 await _safe(emit, {"type": "assistant_delta", "conversation_id": conv_id, "text": chunk})
 
+            reported: set[str] = set()
+
+            async def on_server_call(call: dict[str, Any]) -> None:
+                await self._report_server_call(call, conv_id, emit, reported)
+
             json_retries = 0
             rounds = 0
             texts: list[str] = []
@@ -189,7 +194,8 @@ class Coordinator:
                 await self._set_state(emit, "thinking")
                 try:
                     result = await provider.stream_turn(
-                        system=system, messages=messages, tools=tools, on_text=on_text, server_tools=server_tools
+                        system=system, messages=messages, tools=tools, on_text=on_text, server_tools=server_tools,
+                        on_server_call=on_server_call,
                     )
                 except LLMError as exc:
                     if exc.code == "invalid_tool_json" and json_retries < MAX_JSON_RETRIES:
@@ -198,7 +204,8 @@ class Coordinator:
                     raise
                 json_retries = 0
                 self.usage.record(conv_id, result.model, result.usage)
-                await self._report_server_calls(result, conv_id, emit)
+                for call in result.server_calls:  # las que no se informaron durante el streaming
+                    await self._report_server_call(call, conv_id, emit, reported)
                 outcome.sources.extend(s for s in result.sources if s not in outcome.sources)
                 if result.text:
                     texts.append(result.text)
@@ -270,17 +277,19 @@ class Coordinator:
             await self._set_state(emit, "idle")
         return outcome
 
-    async def _report_server_calls(self, result: TurnResult, conv_id: str, emit: Emit) -> None:
-        """Las búsquedas web las ejecuta el servidor de Anthropic: se muestran y auditan igual."""
-        for call in result.server_calls:
-            ok = bool(call["ok"])
-            self.audit.record("tool_call", conversation_id=conv_id, tool=call["tool"], agent="research",
-                              input=call["input"], decision="allowed", reason="Investigación web (servidor)",
-                              ok=ok, result_summary=call["summary"])
-            await _safe(emit, {"type": "tool_call", "call_id": call["id"], "tool": call["tool"], "agent": "research",
-                               "input": call["input"], "decision": "allowed", "reason": "Investigación web"})
-            await _safe(emit, {"type": "tool_result", "call_id": call["id"], "ok": ok, "summary": call["summary"],
-                               "sources": call["sources"][:8]})
+    async def _report_server_call(self, call: dict[str, Any], conv_id: str, emit: Emit, reported: set[str]) -> None:
+        """Las búsquedas web las ejecuta el servidor de Anthropic: se muestran y auditan igual (una vez)."""
+        if call["id"] in reported:
+            return
+        reported.add(call["id"])
+        ok = bool(call["ok"])
+        self.audit.record("tool_call", conversation_id=conv_id, tool=call["tool"], agent="research",
+                          input=call["input"], decision="allowed", reason="Investigación web (servidor)",
+                          ok=ok, result_summary=call["summary"])
+        await _safe(emit, {"type": "tool_call", "call_id": call["id"], "tool": call["tool"], "agent": "research",
+                           "input": call["input"], "decision": "allowed", "reason": "Investigación web"})
+        await _safe(emit, {"type": "tool_result", "call_id": call["id"], "ok": ok, "summary": call["summary"],
+                           "sources": call["sources"][:8]})
 
     # ------------------------------------------------------------------ herramientas
 
@@ -361,7 +370,22 @@ class Coordinator:
 
     def _persist_round(self, conv_id: str, assistant: TurnResult, results: list[dict[str, Any]]) -> None:
         self._persist_assistant(conv_id, assistant)
-        self.conversations.add_message(conv_id, "user", results, None)
+        self.conversations.add_message(conv_id, "user", _without_images(results), None)
+
+
+IMAGE_NOT_KEPT = "[Imagen no guardada: las capturas sólo se usan durante el turno en que se tomaron.]"
+
+
+def _without_images(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Las capturas no se escriben en disco: en el historial queda un aviso en su lugar."""
+    clean: list[dict[str, Any]] = []
+    for block in results:
+        content = block.get("content")
+        if isinstance(content, list) and any(c.get("type") == "image" for c in content):
+            content = [c for c in content if c.get("type") != "image"] + [{"type": "text", "text": IMAGE_NOT_KEPT}]
+            block = {**block, "content": content}
+        clean.append(block)
+    return clean
 
 
 def _tool_result_block(tool_use_id: str, res: ToolResult) -> dict[str, Any]:

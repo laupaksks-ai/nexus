@@ -59,6 +59,10 @@ class LLMError(Exception):
         self.message = message
 
 
+ServerCallCallback = Callable[[dict[str, Any]], Awaitable[None]]
+SERVER_RESULT_TYPES = ("web_search_tool_result", "web_fetch_tool_result")
+
+
 class LLMProvider(Protocol):
     async def stream_turn(
         self,
@@ -68,6 +72,7 @@ class LLMProvider(Protocol):
         tools: list[dict[str, Any]],
         on_text: TextCallback,
         server_tools: list[dict[str, Any]] | None = None,
+        on_server_call: ServerCallCallback | None = None,
     ) -> TurnResult: ...
 
 
@@ -89,6 +94,7 @@ class ClaudeProvider:
         tools: list[dict[str, Any]],
         on_text: TextCallback,
         server_tools: list[dict[str, Any]] | None = None,
+        on_server_call: ServerCallCallback | None = None,
     ) -> TurnResult:
         kwargs: dict[str, Any] = {
             "model": self.model,
@@ -111,6 +117,16 @@ class ClaudeProvider:
                 async for event in stream:
                     if event.type == "text" and event.text:
                         await on_text(event.text)
+                    elif event.type == "content_block_stop" and on_server_call is not None:
+                        # Cada búsqueda web se informa apenas termina, en su lugar dentro del turno.
+                        block = getattr(event, "content_block", None)
+                        if getattr(block, "type", "") in SERVER_RESULT_TYPES:
+                            snapshot = [b.model_dump(mode="json", exclude_none=True)
+                                        for b in stream.current_message_snapshot.content]
+                            calls, _ = parse_server_activity(snapshot)
+                            for call in calls:
+                                if call["id"] == getattr(block, "tool_use_id", None):
+                                    await on_server_call(call)
                 final = await stream.get_final_message()
         except TypeError as exc:
             if not _is_missing_credentials(exc):
