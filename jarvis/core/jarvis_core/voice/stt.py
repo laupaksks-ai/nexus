@@ -106,8 +106,10 @@ class Transcriber:
 
             log.info("Cargando Whisper %s (la primera vez se descarga)", size)
             try:
+                # Ya descargado: se carga sin consultar internet.
                 model = WhisperModel(size, device="cpu", compute_type="int8",
-                                     download_root=str(self.models_dir / "whisper"))
+                                     download_root=str(self.models_dir / "whisper"),
+                                     local_files_only=size in self.downloaded())
             except Exception as exc:  # noqa: BLE001 — red, disco, CPU sin AVX...
                 raise STTError(f"No se pudo cargar el modelo de voz «{size}»: {exc}", unavailable=True) from exc
         self._model, self._size = model, size

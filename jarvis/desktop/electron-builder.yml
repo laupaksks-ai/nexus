@@ -1,0 +1,42 @@
+# Instalador de J.A.R.V.I.S. (electron-builder).
+# Antes: compilar el núcleo con PyInstaller (core/dist/jarvis-core) y la interfaz (npm run build).
+#   npm run dist        → release/JARVIS-Setup-<versión>.exe (Windows, NSIS)
+appId: com.jarvis.desktop          # igual que app.setAppUserModelId: notificaciones e inicio con Windows
+productName: JARVIS
+copyright: "J.A.R.V.I.S."
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+asar: true
+extraResources:
+  # El núcleo congelado: lo lanza electron/core-process.ts desde resources/core.
+  - from: ../core/dist/jarvis-core
+    to: core
+  - from: assets
+    to: assets
+    filter: ["icon.png"]
+  - from: ../config/jarvis.example.toml
+    to: jarvis.example.toml
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.png
+  executableName: JARVIS
+nsis:
+  oneClick: false
+  perMachine: false                   # se instala para el usuario actual, sin permisos de administrador
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: J.A.R.V.I.S.
+  deleteAppDataOnUninstall: false     # la memoria y la configuración del usuario se conservan
+  artifactName: JARVIS-Setup-${version}.${ext}
+linux:
+  # Solo para verificar el empaquetado fuera de Windows (no es un objetivo soportado).
+  target: [dir]
+  executableName: jarvis

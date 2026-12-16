@@ -68,7 +68,11 @@ class FastEmbedEmbedder:
         if self._model is None:
             from fastembed import TextEmbedding
 
-            self._model = TextEmbedding(MODEL_NAME, cache_dir=self._cache_dir)
+            try:
+                # Ya descargado: se carga sin consultar internet.
+                self._model = TextEmbedding(MODEL_NAME, cache_dir=self._cache_dir, local_files_only=True)
+            except Exception:  # noqa: BLE001 — no está en caché: se descarga una vez
+                self._model = TextEmbedding(MODEL_NAME, cache_dir=self._cache_dir)
         return self._model
 
     def embed(self, texts: list[str]) -> list[list[float]]:
