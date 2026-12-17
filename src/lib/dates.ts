@@ -107,3 +107,11 @@ export function resolveRange(params: { period?: string; from?: string; to?: stri
   const label = PERIODS.find((p) => p.key === key)!.label;
   return { key, from, to, label, prevFrom, prevTo };
 }
+
+/**
+ * Límites en UTC de un rango de días locales, para filtrar columnas timestamptz.
+ * Todas las zonas de Argentina están en UTC−3 todo el año (sin horario de verano).
+ */
+export function dayBounds(from: string, to: string): { start: string; end: string } {
+  return { start: `${from}T00:00:00-03:00`, end: `${addDays(to, 1)}T00:00:00-03:00` };
+}

@@ -302,3 +302,71 @@ export const cancelSaleSchema = z.object({
   reason: requiredText(5, 300, "Indicá el motivo de la anulación (mínimo 5 caracteres)."),
 });
 
+
+// --- Compras ------------------------------------------------------------------------------
+export const purchaseItemInput = z.object({
+  product_id: uuid,
+  quantity: z.number().positive("La cantidad debe ser mayor a cero.").max(1_000_000),
+  unit_cost: z.number().min(0, "El costo no puede ser negativo.").max(1_000_000_000),
+  lot_code: z.string().trim().max(40).nullable().default(null),
+  expires_on: isoDate.nullable().default(null),
+});
+
+export const purchaseInputSchema = z
+  .object({
+    client_uuid: uuid,
+    supplier_id: uuid,
+    items: z.array(purchaseItemInput).min(1, "Agregá al menos un producto.").max(300, "Máximo 300 productos por compra."),
+    receive: z.boolean().default(true),
+    update_costs: z.boolean().default(true),
+    invoice_number: z.string().trim().max(40).nullable().default(null),
+    invoice_date: isoDate.nullable().default(null),
+    due_date: isoDate.nullable().default(null),
+    notes: z.string().trim().max(1000).nullable().default(null),
+    paid_amount: z.number().min(0).max(1_000_000_000).default(0),
+    method_id: uuid.nullable().default(null),
+    from_cash: z.boolean().default(false),
+    session_id: uuid.nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (v.paid_amount > 0 && !v.method_id) ctx.addIssue({ code: "custom", path: ["method_id"], message: "Elegí con qué pagaste." });
+    const total = v.items.reduce((s, i) => s + Math.round(i.quantity * i.unit_cost * 100) / 100, 0);
+    if (v.paid_amount > Math.round(total * 100) / 100 + 0.001) ctx.addIssue({ code: "custom", path: ["paid_amount"], message: "El pago no puede superar el total de la compra." });
+  });
+export type PurchaseInput = z.input<typeof purchaseInputSchema>;
+
+export const supplierPaymentSchema = z.object({
+  purchase_id: uuid,
+  amount: money({ min: 0.01 }),
+  method_id: uuid,
+  from_cash: checkbox,
+  session_id: optionalUuid,
+  notes: optionalText(300),
+});
+
+export const cancelPurchaseSchema = z.object({
+  purchase_id: uuid,
+  reason: requiredText(3, 300, "Indicá el motivo (mínimo 3 caracteres)."),
+});
+
+// --- Finanzas -----------------------------------------------------------------------------
+export const financeMovementSchema = z.object({
+  kind: z.enum(["income", "expense"], "Tipo inválido."),
+  category_id: uuid,
+  amount: money({ min: 0.01 }),
+  method_id: optionalUuid,
+  occurred_on: isoDate,
+  description: requiredText(3, 300, "Describí el movimiento."),
+  from_cash: checkbox,
+  session_id: optionalUuid,
+});
+
+export const voidFinanceSchema = z.object({
+  id: uuid,
+  reason: requiredText(3, 300, "Indicá el motivo (mínimo 3 caracteres)."),
+});
+
+export const financeCategorySchema = z.object({
+  kind: z.enum(["income", "expense"], "Tipo inválido."),
+  name: requiredText(2, 60, "Ingresá un nombre (2 a 60 caracteres)."),
+});

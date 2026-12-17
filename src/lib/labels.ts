@@ -45,3 +45,13 @@ export const CASH_MOVEMENT_LABELS: Record<CashMovementType, string> = {
   deposit: "Refuerzo de cambio",
   supplier_payment: "Pago a proveedor",
 };
+
+export const FINANCE_SOURCE_LABELS: Record<string, string> = {
+  manual: "Carga manual",
+  sale: "Venta",
+  sale_cancel: "Anulación de venta",
+  purchase: "Compra",
+  supplier_payment: "Pago a proveedor",
+  cash: "Caja",
+  reversal: "Anulación",
+};

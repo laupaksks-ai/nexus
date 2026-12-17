@@ -62,7 +62,8 @@ export default async function CashPage({ searchParams }: PageProps<"/cash">) {
           .order("closed_at", { ascending: false })
           .range(history ? (page - 1) * PAGE : 0, history ? page * PAGE - 1 : 0)
       : Promise.resolve({ data: [], count: 0 }),
-    ctx.supabase.from("finance_categories").select("id, name, kind").eq("org_id", ctx.org.id).is("system_key", null).order("name"),
+    // Las ventas y las compras de mercadería se registran solas: no se eligen a mano.
+    ctx.supabase.from("finance_categories").select("id, name, kind").eq("org_id", ctx.org.id).or("system_key.is.null,system_key.not.in.(sales,purchases,other_income,other_expense)").order("name"),
   ]);
   const open = (openRows ?? []) as unknown as SessionRow[];
   const closed = (closedRes.data ?? []) as unknown as SessionRow[];

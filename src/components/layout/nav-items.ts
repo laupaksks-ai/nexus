@@ -3,6 +3,7 @@ import {
   Bell,
   Boxes,
   BrainCircuit,
+  ClipboardList,
   LayoutDashboard,
   Package,
   ReceiptText,
@@ -44,6 +45,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/products", label: "Productos", icon: Package, anyOf: ["products:view", "products:manage"] },
       { href: "/inventory", label: "Inventario", icon: Boxes, anyOf: ["products:view", "inventory:adjust"] },
+      { href: "/purchases", label: "Compras", icon: ClipboardList, anyOf: ["purchases:manage", "finance:view"] },
       { href: "/suppliers", label: "Proveedores", icon: Truck, anyOf: ["suppliers:manage", "purchases:manage"] },
     ],
   },
@@ -68,7 +70,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 ];
 
 /** Secciones implementadas. Las demás se habilitan al completar su etapa. */
-export const READY_SECTIONS = new Set(["/dashboard", "/pos", "/sales", "/cash", "/products", "/inventory", "/suppliers", "/notifications", "/settings"]);
+export const READY_SECTIONS = new Set(["/dashboard", "/pos", "/sales", "/cash", "/products", "/inventory", "/purchases", "/suppliers", "/finance", "/notifications", "/settings"]);
 
 export function visibleNav(grant: Grant) {
   return NAV_GROUPS.map((g) => ({

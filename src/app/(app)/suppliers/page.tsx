@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Mail, Pencil, Phone, Plus, Truck } from "lucide-react";
+import { ClipboardList, Mail, Pencil, Phone, Plus, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { can } from "@/lib/auth/permissions";
+import { formatMoney } from "@/lib/format";
 import { homePath, requireOrg } from "@/lib/auth/session";
 import { SupplierDialog } from "@/modules/catalog/supplier-dialog";
 import { ToggleSupplierButton } from "@/modules/catalog/supplier-toggle";
@@ -19,20 +20,24 @@ export default async function SuppliersPage() {
   const ctx = await requireOrg();
   if (!can(ctx, "suppliers:manage") && !can(ctx, "purchases:manage")) redirect(`${homePath(ctx)}?denied=1`);
   const manage = can(ctx, "suppliers:manage");
+  const purchases = can(ctx, "purchases:manage") || can(ctx, "finance:view");
 
-  const [{ data }, { data: prodRows }] = await Promise.all([
+  const [{ data }, { data: prodRows }, { data: debtRows }] = await Promise.all([
     ctx.supabase.from("suppliers").select("id, name, contact_name, phone, email, address, tax_id, notes, active").eq("org_id", ctx.org.id).order("active", { ascending: false }).order("name"),
     ctx.supabase.from("products").select("supplier_id").eq("org_id", ctx.org.id).eq("active", true).not("supplier_id", "is", null).limit(20000),
+    purchases ? ctx.supabase.from("purchases").select("supplier_id, balance").eq("org_id", ctx.org.id).gt("balance", 0).limit(20000) : Promise.resolve({ data: [] }),
   ]);
   const suppliers = (data ?? []) as Supplier[];
   const counts = new Map<string, number>();
   for (const r of (prodRows ?? []) as { supplier_id: string }[]) counts.set(r.supplier_id, (counts.get(r.supplier_id) ?? 0) + 1);
+  const debts = new Map<string, number>();
+  for (const r of (debtRows ?? []) as { supplier_id: string; balance: number }[]) debts.set(r.supplier_id, (debts.get(r.supplier_id) ?? 0) + Number(r.balance));
 
   return (
     <div className="grid gap-4">
       <PageHeader
         title="Proveedores"
-        description="Datos de contacto y productos que te provee cada uno. Las compras, pagos y comparación de costos llegan en el módulo de Compras."
+        description="Datos de contacto, productos que te provee cada uno y cuánto le debés."
         actions={
           manage ? (
             <SupplierDialog
@@ -74,17 +79,37 @@ export default async function SuppliersPage() {
                   ) : null}
                 </div>
                 {s.notes ? <p className="line-clamp-2 text-xs text-muted-foreground">{s.notes}</p> : null}
-                {manage ? (
-                  <div className="flex gap-2">
-                    <SupplierDialog
-                      supplier={s}
-                      trigger={
-                        <Button variant="outline" size="sm">
-                          <Pencil /> Editar
-                        </Button>
-                      }
-                    />
-                    <ToggleSupplierButton id={s.id} active={s.active} />
+                {purchases ? (
+                  <p className="text-sm">
+                    {debts.get(s.id) ? (
+                      <span className="font-medium text-warning">Le debés {formatMoney(debts.get(s.id))}</span>
+                    ) : (
+                      <span className="text-muted-foreground">Sin deuda</span>
+                    )}
+                  </p>
+                ) : null}
+                {manage || purchases ? (
+                  <div className="flex flex-wrap gap-2">
+                    {purchases ? (
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={`/purchases?supplier=${s.id}${debts.get(s.id) ? "&pay=pending" : ""}`}>
+                          <ClipboardList /> Compras
+                        </Link>
+                      </Button>
+                    ) : null}
+                    {manage ? (
+                      <>
+                        <SupplierDialog
+                          supplier={s}
+                          trigger={
+                            <Button variant="outline" size="sm">
+                              <Pencil /> Editar
+                            </Button>
+                          }
+                        />
+                        <ToggleSupplierButton id={s.id} active={s.active} />
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </CardContent>

@@ -429,4 +429,102 @@ d("KIOSKO NEXUS — base de datos", () => {
       expect(prod.rows[0].n).toBe(1); // solo el cambio de costo por la compra; las ventas no ensucian la auditoría
     });
   });
+
+  describe("compras: pedidos, pagos parciales y deuda", () => {
+    let supplier: string;
+    let order: string;
+    let session2: string;
+
+    it("un pedido no mueve stock hasta recibirlo y queda con saldo pendiente", async () => {
+      supplier = (await one<{ id: string }>(manager, "insert into public.suppliers (org_id, name) values ($1, 'Mayorista Norte') returning id", [orgA])).id;
+      const before = await stock(coca);
+      const r = await one<{ r: { id: string; total: number } }>(
+        manager,
+        "select public.create_purchase($1, $2, $3, $4, false, true, null, null, (current_date + 15)) r",
+        [orgA, randomUUID(), supplier, JSON.stringify([{ product_id: coca, quantity: 6, unit_cost: 950 }])],
+      );
+      order = r.r.id;
+      expect(num(r.r.total)).toBe(5700);
+      expect(await stock(coca)).toBe(before);
+      const p = await db.query("select status, balance from public.purchases where id = $1", [order]);
+      expect(p.rows[0]).toMatchObject({ status: "ordered", balance: "5700.00" });
+    });
+
+    it("registra pagos parciales sin pasarse de la deuda y los lleva a finanzas", async () => {
+      session2 = (await one<{ id: string }>(manager, "select public.open_cash_session($1, $2, 10000) id", [orgA, register])).id;
+      const fin = await db.query("select count(*)::int n from public.finance_movements where org_id = $1 and source = 'supplier_payment'", [orgA]);
+      await one(manager, "select public.register_supplier_payment($1, $2, 2000, $3, true, 'Seña', $4)", [orgA, order, cash, session2]);
+      expect(await expected(session2)).toBe(8000);
+      await one(manager, "select public.register_supplier_payment($1, $2, 1000, $3)", [orgA, order, transfer]);
+      await expect(one(manager, "select public.register_supplier_payment($1, $2, 5000, $3)", [orgA, order, transfer])).rejects.toThrow(/payment_exceeds_debt/);
+      await expect(one(manager, "select public.register_supplier_payment($1, $2, 99999, $3, true, null, $4)", [orgA, order, cash, session2])).rejects.toThrow(/payment_exceeds_debt|insufficient_cash/);
+      const p = await db.query("select paid_amount, balance from public.purchases where id = $1", [order]);
+      expect(p.rows[0]).toMatchObject({ paid_amount: "3000.00", balance: "2700.00" });
+      const fin2 = await db.query("select count(*)::int n from public.finance_movements where org_id = $1 and source = 'supplier_payment'", [orgA]);
+      expect(fin2.rows[0].n).toBe(fin.rows[0].n + 2);
+    });
+
+    it("no se cancela un pedido con pagos; al recibirlo suma stock", async () => {
+      await expect(one(manager, "select public.cancel_purchase($1, $2, 'ya no')", [orgA, order])).rejects.toThrow(/invalid_status/);
+      const before = await stock(coca);
+      await one(manager, "select public.receive_purchase($1, $2, false)", [orgA, order]);
+      expect(await stock(coca)).toBe(before + 6);
+      await expect(one(manager, "select public.receive_purchase($1, $2)", [orgA, order])).rejects.toThrow(/invalid_status/);
+    });
+
+    it("un pedido sin pagos se cancela y deja de contar como deuda", async () => {
+      const r = await one<{ r: { id: string } }>(manager, "select public.create_purchase($1, $2, $3, $4, false) r", [
+        orgA,
+        randomUUID(),
+        supplier,
+        JSON.stringify([{ product_id: alfajor, quantity: 10, unit_cost: 450 }]),
+      ]);
+      await one(manager, "select public.cancel_purchase($1, $2, 'El proveedor no tenía')", [orgA, r.r.id]);
+      const p = await db.query("select status, balance from public.purchases where id = $1", [r.r.id]);
+      expect(p.rows[0]).toMatchObject({ status: "cancelled", balance: "0.00" });
+      await expect(one(manager, "select public.register_supplier_payment($1, $2, 100, $3)", [orgA, r.r.id, transfer])).rejects.toThrow(/invalid_status/);
+    });
+
+    it("sin el permiso de compras no se registran ni se ven compras", async () => {
+      await revoke("purchases:manage");
+      await revoke("finance:view");
+      await expect(
+        one(cajero, "select public.create_purchase($1, $2, $3, $4)", [orgA, randomUUID(), supplier, JSON.stringify([{ product_id: coca, quantity: 1, unit_cost: 1 }])]),
+      ).rejects.toThrow(/forbidden/);
+      const seen = await as(cajero, (c) => c.query("select count(*)::int n from public.purchases"));
+      expect(seen.rows[0].n).toBe(0);
+      await grant("purchases:manage");
+      await grant("finance:view");
+      const other = await as(outsider, (c) => c.query("select count(*)::int n from public.purchases"));
+      expect(other.rows[0].n).toBe(0);
+    });
+
+    it("finanzas: movimientos manuales con permiso, anulación por contraasiento y caja", async () => {
+      const rent = (await db.query("select id from public.finance_categories where org_id = $1 and system_key = 'rent'", [orgA])).rows[0].id;
+      const sales = (await db.query("select id from public.finance_categories where org_id = $1 and system_key = 'sales'", [orgA])).rows[0].id;
+      // El encargado no tiene finance:manage por defecto
+      await expect(one(manager, "select public.record_finance_movement($1, 'expense', $2, 50000, null, current_date, 'Alquiler')", [orgA, rent])).rejects.toThrow(/forbidden/);
+      await expect(one(owner, "select public.record_finance_movement($1, 'expense', $2, 100, null, current_date, 'Mal')", [orgA, sales])).rejects.toThrow(/invalid_category/);
+      await expect(one(owner, "select public.record_finance_movement($1, 'expense', $2, 100, null, (current_date + 10), 'Futuro')", [orgA, rent])).rejects.toThrow(/invalid_date/);
+      const id = (await one<{ id: string }>(owner, "select public.record_finance_movement($1, 'expense', $2, 3000, $3, current_date, 'Alquiler de diciembre', true, $4) id", [orgA, rent, cash, session2])).id;
+      expect(await expected(session2)).toBe(5000);
+      await expect(one(owner, "select public.void_finance_movement($1, $2, 'x')", [orgA, id])).rejects.toThrow(/reason_required/);
+      await one(owner, "select public.void_finance_movement($1, $2, 'Cargado por error')", [orgA, id]);
+      expect(await expected(session2)).toBe(8000);
+      const net = await db.query("select sum(amount) s from public.finance_movements where id = $1 or reverses_id = $1", [id]);
+      expect(num(net.rows[0].s)).toBe(0);
+      await expect(one(owner, "select public.void_finance_movement($1, $2, 'Otra vez')", [orgA, id])).rejects.toThrow(/already_voided/);
+      const auto = (await db.query("select id from public.finance_movements where org_id = $1 and source = 'sale' limit 1", [orgA])).rows[0].id;
+      await expect(one(owner, "select public.void_finance_movement($1, $2, 'No corresponde')", [orgA, auto])).rejects.toThrow(/void_from_source/);
+    });
+
+    it("las categorías del sistema no se borran; las propias sí", async () => {
+      const sys = await as(owner, (c) => c.query("delete from public.finance_categories where org_id = $1 and system_key = 'rent'", [orgA]));
+      expect(sys.rowCount).toBe(0);
+      await as(owner, (c) => c.query("insert into public.finance_categories (org_id, kind, name) values ($1, 'expense', 'Mantenimiento')", [orgA]));
+      const del = await as(owner, (c) => c.query("delete from public.finance_categories where org_id = $1 and name = 'Mantenimiento'", [orgA]));
+      expect(del.rowCount).toBe(1);
+      await expect(as(manager, (c) => c.query("insert into public.finance_categories (org_id, kind, name) values ($1, 'expense', 'Otra')", [orgA]))).rejects.toThrow(/row-level security/);
+    });
+  });
 });

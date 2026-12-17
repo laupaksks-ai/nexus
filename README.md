@@ -26,7 +26,7 @@ Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de
 | --- | --- | --- |
 | 1 · Fundación | Esquema Postgres, RLS multi-comercio, roles y permisos configurables, auditoría, configuración, layout, PWA | ✅ |
 | 2 · Operaciones | Dashboard, Productos (CSV), Inventario, Punto de venta, Ventas y anulaciones, Caja y arqueo, Proveedores, Notificaciones | ✅ |
-| 3 · Administración | Compras y pagos a proveedores, comparación de costos, Finanzas (ingresos/egresos) | 🔜 (la base de datos ya está lista y testeada; faltan las pantallas) |
+| 3 · Administración | Compras y pagos a proveedores, deuda con proveedores, comparación de costos, Finanzas (ingresos/egresos y resultado) | ✅ |
 | 4 · Inteligencia | Estadísticas avanzadas, NEXUS AI con consultas controladas | 🔜 |
 | 5 · Calidad | Pruebas de punta a punta, accesibilidad, rendimiento | 🔜 |
 
@@ -42,7 +42,9 @@ Las secciones del menú solo aparecen cuando están terminadas: no hay botones n
 | **Productos** | Alta/edición con código interno automático, código de barras, categoría, marca, descripción, imagen, unidad, costo, precio, margen en vivo, stock mínimo, proveedor, control de vencimientos. Stock inicial registrado como movimiento. Baja lógica (y borrado solo sin historial). Importación y exportación CSV compatible con Excel en español. |
 | **Inventario** | Stock bajo / sin stock, lotes por vencer o vencidos, productos sin ventas, valorización a costo y a venta, historial completo de movimientos con usuario. Ingresos, conteos, ajustes, pérdidas, roturas, vencidos y devoluciones con motivo; consumo de lotes FEFO. |
 | **Caja** | Apertura con cambio inicial, ingresos, gastos, retiros y refuerzos, efectivo esperado en vivo, arqueo con conteo de billetes, diferencia y observación obligatoria fuera de tolerancia, historial de turnos imprimible. Varias cajas a la vez. |
-| **Proveedores** | Ficha de contacto y productos asociados. |
+| **Compras** | Compra recibida o pedido pendiente; búsqueda y escaneo de productos; costo sugerido (último del proveedor) con aviso si sube o baja; lotes y vencimientos; actualización opcional de costos; pago total, parcial o a deber, con efectivo de la caja o por otro medio; recepción posterior de pedidos; cancelación de pedidos sin pagos; deuda total y vencida por proveedor; comparación de costos entre proveedores. |
+| **Proveedores** | Ficha de contacto, productos asociados, deuda pendiente y acceso a sus compras. |
+| **Finanzas** | Ingresos y egresos del período (automáticos y manuales), egresos por categoría, resultado del negocio (facturación − costo de lo vendido − gastos), carga de gastos como alquiler, servicios o sueldos (pagados o no con la caja), anulación por contraasiento con motivo, categorías propias. |
 | **Notificaciones** | Stock bajo y agotado, vencimientos, diferencias de caja, gastos altos y productos sin movimiento; se resuelven solas al corregir la causa y se configuran por comercio. |
 | **Configuración** | Datos del comercio, reglas de negocio (stock negativo, días de aviso, tolerancia de caja…), usuarios e invitaciones, matriz de permisos por rol, medios de pago, categorías, auditoría. |
 
@@ -134,4 +136,4 @@ Los tests de base aplican todas las migraciones sobre un Postgres real y prueban
 - **Sin conexión**: la app requiere conexión para vender (garantiza stock y caja consistentes). Sin red muestra una pantalla de aviso; el carrito en curso queda guardado en el dispositivo.
 - **Lector por cámara**: usa la API nativa `BarcodeDetector` (Chrome/Edge en Android y escritorio). En iPhone usá un lector Bluetooth/USB o escribí el código.
 - **Facturación electrónica**: no incluida. Los comprobantes son internos.
-- Las pantallas de Compras, Finanzas, Estadísticas y NEXUS AI llegan en las etapas 3 y 4 (sus funciones de base ya existen y están testeadas).
+- Estadísticas y NEXUS AI llegan en la etapa 4.

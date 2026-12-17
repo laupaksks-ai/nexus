@@ -69,6 +69,8 @@ const DB_MESSAGES: Record<string, string> = {
   categories_org_name_unique: "Ya existe una categoría con ese nombre.",
   suppliers_org_name_unique: "Ya existe un proveedor con ese nombre.",
   payment_methods_org_name_unique: "Ya existe un medio de pago con ese nombre.",
+  finance_categories_org_name_unique: "Ya existe una categoría con ese nombre.",
+  ai_daily_limit: "Se alcanzó el límite diario de consultas a NEXUS AI para este comercio.",
 };
 
 interface PgLikeError {
