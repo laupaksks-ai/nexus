@@ -3,8 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * VETGUARD design tokens (nomenclatura shadcn/ui). El tema oscuro es el predeterminado.
- * Paleta: azul noche / grafito con detalles verde esmeralda.
+ * KIOSKO NEXUS design tokens (nomenclatura shadcn/ui). El tema oscuro es el predeterminado.
+ * Paleta: grafito profundo con superficies diferenciadas y verde para ganancias y estados positivos.
  */
 :root {
   --radius: 0.75rem;

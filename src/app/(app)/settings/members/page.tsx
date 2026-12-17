@@ -8,13 +8,13 @@ import { requireOrg } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
 import { InviteMemberDialog, RemoveMemberButton, RevokeInvitationButton, RoleSelect } from "@/modules/settings/members";
 
-export const metadata: Metadata = { title: "Equipo" };
+export const metadata: Metadata = { title: "Usuarios" };
 
 export default async function MembersPage() {
-  const ctx = await requireOrg();
-  const { supabase, org, role, user } = ctx;
-  const canInvite = can(role, "members:manage");
-  const canManage = can(role, "members:manage");
+  const ctx = await requireOrg("members:manage");
+  const { supabase, org, user } = ctx;
+  const canInvite = can(ctx, "members:manage");
+  const canManage = can(ctx, "members:manage");
 
   const [{ data: members, error }, invitationsRes] = await Promise.all([
     supabase.from("memberships").select("user_id, role, created_at").eq("org_id", org.id).order("created_at"),
@@ -36,7 +36,7 @@ export default async function MembersPage() {
           <div>
             <CardTitle>Miembros</CardTitle>
             <CardDescription>
-              {(members ?? []).length} persona{(members ?? []).length === 1 ? "" : "s"} con acceso a la organización.
+              {(members ?? []).length} persona{(members ?? []).length === 1 ? "" : "s"} con acceso al comercio.
             </CardDescription>
           </div>
           {canInvite ? <InviteMemberDialog /> : null}
@@ -116,9 +116,9 @@ export default async function MembersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Permisos por rol</CardTitle>
+          <CardTitle>Roles</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-3">
           {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
             <RoleInfo key={r} title={ROLE_LABELS[r]} text={ROLE_DESCRIPTIONS[r]} />
           ))}

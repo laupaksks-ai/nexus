@@ -1,59 +1,68 @@
 /**
- * Matriz de permisos de la aplicación. Refleja las políticas RLS de
- * supabase/migrations/20261211000005_rls.sql — la base de datos es la
- * autoridad final; este módulo define qué muestra la interfaz y hace un
- * primer control en el servidor.
+ * Permisos de KIOSKO NEXUS. Refleja la tabla public.permissions y la función
+ * public.has_permission() (supabase/migrations/20261217000001_core.sql): la base
+ * de datos es la autoridad final (RLS y funciones de negocio); este módulo
+ * decide qué muestra la interfaz y hace un primer control en el servidor.
+ *
+ * Los permisos de Encargado y Empleado son configurables por comercio
+ * (Configuración → Permisos). El Administrador siempre tiene todos.
  */
-export const ROLES = ["admin", "supervisor", "inspector", "viewer"] as const;
+export const ROLES = ["admin", "manager", "employee"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",
-  supervisor: "Supervisor",
-  inspector: "Inspector",
-  viewer: "Consulta",
+  manager: "Encargado",
+  employee: "Empleado",
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  admin: "Control total: equipo, organización, validación veterinaria de protocolos y criterios clínicos.",
-  supervisor: "Gestiona establecimientos, especies y protocolos; corrige y anula registros; ve la auditoría.",
-  inspector: "Registra animales, inspecciones, actuaciones, observaciones, incidentes y fotos. Usa la IA.",
-  viewer: "Solo consulta fichas, informes y estadísticas. Ve ubicaciones aproximadas.",
+  admin: "Acceso completo: usuarios, permisos, configuración, finanzas y auditoría.",
+  manager: "Gestiona inventario, caja, compras y consulta estadísticas (configurable).",
+  employee: "Registra ventas y consulta productos; operaciones adicionales según permisos.",
 };
 
-const ALL: readonly Role[] = ROLES;
-const WRITERS: readonly Role[] = ["admin", "supervisor", "inspector"];
-const MANAGERS: readonly Role[] = ["admin", "supervisor"];
-const ADMIN: readonly Role[] = ["admin"];
+export const PERMISSIONS = [
+  "dashboard:view",
+  "pos:sell",
+  "pos:discount",
+  "sales:view_all",
+  "sales:cancel",
+  "products:view",
+  "products:manage",
+  "products:view_cost",
+  "inventory:adjust",
+  "cash:operate",
+  "cash:history",
+  "purchases:manage",
+  "suppliers:manage",
+  "customers:manage",
+  "credit:sell",
+  "credit:collect",
+  "finance:view",
+  "finance:manage",
+  "stats:view",
+  "ai:use",
+  "settings:manage",
+  "audit:view",
+] as const;
 
-export const PERMISSIONS = {
-  "data:read": ALL,
-  "animals:write": WRITERS,
-  "animals:archive": MANAGERS,
-  "animals:delete": ADMIN,
-  "records:create": WRITERS, // actuaciones, inspecciones, observaciones, incidentes, fotos, tareas
-  "records:void": MANAGERS,
-  "records:correct": MANAGERS,
-  "establishments:manage": MANAGERS,
-  "species:manage": MANAGERS,
-  "protocols:manage": MANAGERS,
-  "protocols:validate": ADMIN,
-  "alerts:handle": WRITERS,
-  "alert_rules:manage": ADMIN,
-  "qr:rotate": MANAGERS,
-  "ai:use": WRITERS,
-  "reports:generate": ALL,
-  "data:export": MANAGERS,
-  "map:precise": WRITERS,
-  "audit:read": MANAGERS,
-  "members:manage": ADMIN,
-  "organization:update": ADMIN,
-  "organization:delete": ADMIN,
-} as const satisfies Record<string, readonly Role[]>;
+/** Permisos configurables + los exclusivos del Administrador. */
+export type Permission = (typeof PERMISSIONS)[number] | "members:manage";
 
-export type Permission = keyof typeof PERMISSIONS;
+export function isPermission(value: string): value is (typeof PERMISSIONS)[number] {
+  return (PERMISSIONS as readonly string[]).includes(value);
+}
 
-export function can(role: Role | null | undefined, permission: Permission): boolean {
-  if (!role) return false;
-  return (PERMISSIONS[permission] as readonly Role[]).includes(role);
+/** Lo mínimo para decidir permisos: el rol y los permisos efectivos. */
+export interface Grant {
+  role: Role;
+  permissions: ReadonlySet<string>;
+}
+
+export function can(grant: Grant | null | undefined, permission: Permission): boolean {
+  if (!grant) return false;
+  if (grant.role === "admin") return true;
+  if (permission === "members:manage") return false;
+  return grant.permissions.has(permission);
 }

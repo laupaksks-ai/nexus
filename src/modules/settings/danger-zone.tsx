@@ -29,7 +29,7 @@ export function LeaveOrganizationButton({ orgName }: { orgName: string }) {
   const router = useRouter();
   return (
     <ConfirmAction
-      trigger={<Button variant="outline">Salir de la empresa</Button>}
+      trigger={<Button variant="outline">Salir del comercio</Button>}
       title={`¿Salir de ${orgName}?`}
       description="Perderás el acceso a todos sus datos. Para volver necesitarás una nueva invitación."
       confirmLabel="Salir"
@@ -52,7 +52,7 @@ export function DeleteOrganizationButton({ orgName }: { orgName: string }) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => (setOpen(o), setConfirm(""))}>
       <AlertDialogTrigger asChild>
-        <Button variant="destructive">Eliminar empresa</Button>
+        <Button variant="destructive">Eliminar comercio</Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -62,7 +62,7 @@ export function DeleteOrganizationButton({ orgName }: { orgName: string }) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-1.5">
-          <Label htmlFor="confirm-name">Escribí el nombre de la empresa para confirmar</Label>
+          <Label htmlFor="confirm-name">Escribí el nombre del comercio para confirmar</Label>
           <Input id="confirm-name" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
         </div>
         <AlertDialogFooter>

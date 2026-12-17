@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 
 const serverSchema = z.object({
-  // VETGUARD Intelligence (API de Claude)
+  // NEXUS AI (API de Claude) — Etapa 4. Solo servidor: nunca en NEXT_PUBLIC_*.
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   ANTHROPIC_MODEL: z.string().min(3).default("claude-opus-5-5"),
   AI_DAILY_LIMIT: z.coerce.number().int().positive().default(200),

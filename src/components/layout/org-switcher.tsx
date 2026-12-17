@@ -11,7 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Badge } from "@/components/ui/badge";
 import { useServerAction } from "@/hooks/use-server-action";
 import { switchOrganizationAction } from "@/modules/organizations/actions";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
@@ -21,7 +20,6 @@ export interface OrgOption {
   id: string;
   name: string;
   role: Role;
-  isDemo: boolean;
 }
 
 export function OrgSwitcher({ current, options }: { current: OrgOption; options: OrgOption[] }) {
@@ -39,18 +37,17 @@ export function OrgSwitcher({ current, options }: { current: OrgOption; options:
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{current.name}</span>
           <span className="block truncate text-xs text-muted-foreground">
-            {ROLE_LABELS[current.role]}{current.isDemo ? " · Demostración" : ""}
+            {ROLE_LABELS[current.role]}
           </span>
         </span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Tus organizaciones</DropdownMenuLabel>
+        <DropdownMenuLabel>Tus comercios</DropdownMenuLabel>
         {options.map((o) => (
           <DropdownMenuItem key={o.id} onSelect={() => o.id !== current.id && void run(o.id)}>
             <span className="flex size-6 items-center justify-center rounded-md bg-muted text-[10px] font-semibold">{initials(o.name)}</span>
             <span className="flex-1 truncate">{o.name}</span>
-            {o.isDemo ? <Badge variant="warning">Demo</Badge> : null}
             {o.id === current.id ? <Check className="!text-primary" /> : null}
           </DropdownMenuItem>
         ))}
@@ -58,7 +55,7 @@ export function OrgSwitcher({ current, options }: { current: OrgOption; options:
         <DropdownMenuItem asChild>
           <Link href="/onboarding?new=1">
             <Plus />
-            Crear organización
+            Crear comercio
           </Link>
         </DropdownMenuItem>
       </DropdownMenuContent>

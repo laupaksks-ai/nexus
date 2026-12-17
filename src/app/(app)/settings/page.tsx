@@ -1,31 +1,44 @@
 import type { Metadata } from "next";
-import { Badge } from "@/components/ui/badge";
+import { redirect } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { requireOrg } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
 import { DeleteOrganizationButton, LeaveOrganizationButton } from "@/modules/settings/danger-zone";
-import { OrganizationForm } from "@/modules/settings/organization-form";
+import { BusinessRulesForm, OrganizationForm } from "@/modules/settings/organization-form";
 
 export const metadata: Metadata = { title: "Configuración" };
 
 export default async function OrganizationSettingsPage() {
   const ctx = await requireOrg();
+  if (!can(ctx, "settings:manage")) redirect("/settings/profile");
   const { org, role } = ctx;
   return (
     <div className="grid gap-4 xl:grid-cols-3">
-      <Card className="xl:col-span-2">
-        <CardHeader>
-          <div>
-            <CardTitle>Datos de la organización</CardTitle>
-            <CardDescription>Información general usada en los encabezados de informes PDF y en el panel.</CardDescription>
-          </div>
-          {org.is_demo ? <Badge variant="warning">Demostración</Badge> : null}
-        </CardHeader>
-        <CardContent>
-          <OrganizationForm org={org} readOnly={!can(role, "organization:update")} />
-        </CardContent>
-      </Card>
+      <div className="grid content-start gap-4 xl:col-span-2">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Datos del comercio</CardTitle>
+              <CardDescription>Se muestran en los comprobantes internos y en el panel.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <OrganizationForm org={org} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Reglas del negocio y notificaciones</CardTitle>
+              <CardDescription>Controles de stock, vencimientos, fiados, arqueo de caja y alertas.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <BusinessRulesForm org={org} />
+          </CardContent>
+        </Card>
+      </div>
 
       <div className="grid content-start gap-4">
         <Card>
@@ -35,12 +48,19 @@ export default async function OrganizationSettingsPage() {
           <CardContent className="grid gap-2 text-sm">
             <Row label="Identificador" value={<code className="font-mono text-xs">{org.slug}</code>} />
             <Row label="Tu rol" value={ROLE_LABELS[role]} />
-            <Row label="Tipo" value={org.kind ?? "—"} />
-            <Row label="Región" value={org.region ?? "—"} />
-            <Row label="Creada" value={formatDate(org.created_at)} />
+            <Row label="Moneda" value="Pesos (ARS)" />
+            <Row label="Creado" value={formatDate(org.created_at)} />
           </CardContent>
         </Card>
-
+        <Card>
+          <CardHeader>
+            <CardTitle>Facturación electrónica</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            KIOSKO NEXUS emite <strong className="text-foreground">comprobantes internos</strong>, que no son válidos como factura. La integración con ARCA (ex AFIP) para
+            facturación electrónica está prevista en la arquitectura y se habilitará solo cuando esté implementada y verificada.
+          </CardContent>
+        </Card>
         <Card className="border-destructive/30">
           <CardHeader>
             <div>
@@ -50,11 +70,9 @@ export default async function OrganizationSettingsPage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <LeaveOrganizationButton orgName={org.name} />
-            {can(role, "organization:delete") ? <DeleteOrganizationButton orgName={org.name} /> : null}
+            {can(ctx, "members:manage") ? <DeleteOrganizationButton orgName={org.name} /> : null}
             {role === "admin" ? (
-              <p className="w-full text-xs text-muted-foreground">
-                Si sos el único administrador, primero asigná el rol de administrador a otro miembro desde “Equipo”.
-              </p>
+              <p className="w-full text-xs text-muted-foreground">Si sos el único administrador, primero asigná ese rol a otro usuario desde “Usuarios”.</p>
             ) : null}
           </CardContent>
         </Card>

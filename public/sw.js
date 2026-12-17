@@ -1,14 +1,16 @@
-/* VETGUARD service worker — modo sin conexión.
+/* KIOSKO NEXUS service worker (PWA instalable).
  * - Recursos estáticos de Next (/_next/static): cache-first (son inmutables).
- * - Navegación: network-first; las pantallas de campo se guardan para usarlas
- *   sin conexión y, si no hay copia, se muestra /offline.
+ * - Navegación: network-first; sin conexión se muestra /offline.
  * - API y datos: siempre de red (nunca se guardan respuestas con datos).
+ * Las ventas requieren conexión para garantizar la consistencia de stock y
+ * caja. FIELD_PAGES queda como punto de extensión para un modo sin conexión
+ * futuro (cola idempotente: las ventas ya llevan client_uuid).
  */
-const VERSION = "vetguard-v1";
+const VERSION = "kiosko-nexus-v1";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const OFFLINE_URL = "/offline";
-const FIELD_PAGES = ["/field", "/inspections/new", "/incidents/new", "/scan"];
+const FIELD_PAGES = [];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -37,7 +39,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/q/") || url.pathname.startsWith("/auth/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
 
   if (url.pathname.startsWith("/_next/static/") || /\.(?:woff2|svg|png|ico)$/.test(url.pathname)) {
     event.respondWith(

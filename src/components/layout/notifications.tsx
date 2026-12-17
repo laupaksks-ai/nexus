@@ -3,32 +3,25 @@
 import Link from "next/link";
 import { Bell, ChevronRight } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { ALERT_SEVERITY } from "@/lib/labels";
 import { cn } from "@/lib/utils";
-import type { AlertSeverity } from "@/types/domain";
 
 export interface NotificationItem {
   id: string;
   title: string;
   detail: string | null;
-  severity: AlertSeverity;
+  severity: "critical" | "warning" | "info";
   href: string;
 }
 
-const DOT: Record<AlertSeverity, string> = {
-  critical: "bg-destructive",
-  high: "bg-warning",
-  moderate: "bg-info",
-  info: "bg-muted-foreground",
-};
+const DOT = { critical: "bg-destructive", warning: "bg-warning", info: "bg-info" } as const;
 
-/** Centro de notificaciones: alertas abiertas, las más graves primero. */
+/** Centro de notificaciones del encabezado: alertas abiertas, las más graves primero. */
 export function Notifications({ total, items, critical }: { total: number; items: NotificationItem[]; critical: number }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="pressable relative inline-flex size-9 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`Notificaciones: ${total} alertas abiertas`}
+        aria-label={`Notificaciones: ${total} abiertas`}
       >
         <Bell className={cn("size-[18px]", critical > 0 && "vg-bell-ring")} />
         {total > 0 ? (
@@ -49,19 +42,16 @@ export function Notifications({ total, items, critical }: { total: number; items
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="my-0" />
         {items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">No hay alertas pendientes.</p>
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">Todo en orden: no hay alertas pendientes.</p>
         ) : (
-          <ul className="stagger max-h-[60vh] overflow-y-auto py-1">
-            {items.map((n) => (
+          <ul className="max-h-[60vh] overflow-y-auto py-1">
+            {items.slice(0, 8).map((n) => (
               <li key={n.id}>
-                <Link href={n.href} className="flex gap-3 px-4 py-2.5 transition-colors hover:bg-accent/60">
-                  <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[n.severity], n.severity === "critical" && "vg-live text-destructive")} aria-hidden />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm">{n.title}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {ALERT_SEVERITY[n.severity].label}
-                      {n.detail ? ` · ${n.detail}` : ""}
-                    </span>
+                <Link href={n.href} className="flex items-start gap-3 px-4 py-2.5 hover:bg-accent/60">
+                  <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[n.severity])} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-foreground">{n.title}</span>
+                    {n.detail ? <span className="block truncate text-xs text-muted-foreground">{n.detail}</span> : null}
                   </span>
                 </Link>
               </li>
@@ -69,8 +59,9 @@ export function Notifications({ total, items, critical }: { total: number; items
           </ul>
         )}
         <DropdownMenuSeparator className="my-0" />
-        <Link href="/alerts" className="flex items-center justify-center gap-1 px-4 py-2.5 text-sm text-primary hover:bg-accent/60">
-          Ver centro de alertas <ChevronRight className="size-4" />
+        <Link href="/notifications" className="flex items-center justify-between px-4 py-3 text-sm text-primary hover:bg-accent/60">
+          Ver todas
+          <ChevronRight className="size-4" />
         </Link>
       </DropdownMenuContent>
     </DropdownMenu>

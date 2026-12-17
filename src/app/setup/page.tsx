@@ -18,8 +18,8 @@ export default function SetupPage() {
   const vars: { name: string; required: boolean; desc: string }[] = [
     { name: "NEXT_PUBLIC_SUPABASE_URL", required: true, desc: "URL del proyecto de Supabase." },
     { name: "NEXT_PUBLIC_SUPABASE_ANON_KEY", required: true, desc: "Clave pública (anon) del proyecto." },
-    { name: "NEXT_PUBLIC_APP_URL", required: false, desc: "URL pública de la app (enlaces de invitación y códigos QR)." },
-    { name: "ANTHROPIC_API_KEY", required: false, desc: "Solo servidor. Habilita VETGUARD Intelligence (API de Claude)." },
+    { name: "NEXT_PUBLIC_APP_URL", required: false, desc: "URL pública de la app (enlaces de invitación)." },
+    { name: "ANTHROPIC_API_KEY", required: false, desc: "Solo servidor. Habilita NEXUS AI (API de Claude). Opcional." },
   ];
   const present = (name: string) => Boolean(process.env[name]);
   return (
@@ -29,7 +29,7 @@ export default function SetupPage() {
         <Logo />
         <h1 className="mt-8 text-3xl font-semibold tracking-tight">Configuración inicial requerida</h1>
         <p className="mt-2 text-muted-foreground">
-          Esta instalación de VETGUARD todavía no está conectada a una base de datos. Definí las variables de entorno (por ejemplo en <code className="font-mono text-sm">.env.local</code> o en
+          Esta instalación de KIOSKO NEXUS todavía no está conectada a una base de datos. Definí las variables de entorno (por ejemplo en <code className="font-mono text-sm">.env.local</code> o en
           el panel de tu proveedor de hosting) y reiniciá el servidor. El paso a paso está en el <code className="font-mono text-sm">README.md</code>.
         </p>
         <ul className="mt-8 divide-y divide-border rounded-2xl border border-border bg-card/60">

@@ -5,16 +5,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 /*
  * Los gráficos (recharts) pesan bastante: se cargan aparte, después de que la
- * pantalla ya se ve, para que el panel abra rápido en el celular.
+ * pantalla ya se ve, para que el dashboard abra rápido en el celular.
  */
 const ChartSkeleton = ({ height }: { height: number }) => <Skeleton className="w-full rounded-lg" style={{ height: height + 28 }} />;
 
-export const ActivityChart = dynamic(() => import("@/components/charts/activity-chart").then((m) => m.ActivityChart), {
+export const SalesChart = dynamic(() => import("@/components/charts/sales-chart").then((m) => m.SalesChart), {
   ssr: false,
   loading: () => <ChartSkeleton height={260} />,
 });
 
-export const MonthlyChart = dynamic(() => import("@/components/charts/monthly-chart").then((m) => m.MonthlyChart), {
+export const HourlyChart = dynamic(() => import("@/components/charts/sales-chart").then((m) => m.HourlyChart), {
   ssr: false,
-  loading: () => <ChartSkeleton height={280} />,
+  loading: () => <ChartSkeleton height={200} />,
 });

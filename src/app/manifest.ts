@@ -2,17 +2,17 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "VETGUARD — Animal Health Intelligence",
-    short_name: "VETGUARD",
-    description: "Registro, vigilancia y prevención en sanidad animal. Funciona en el campo, incluso sin conexión.",
+    name: "KIOSKO NEXUS — Gestión comercial inteligente",
+    short_name: "KIOSKO NEXUS",
+    description: "Punto de venta, stock, caja y finanzas de tu kiosco, desde la PC, la tablet o el celular.",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",
-    orientation: "portrait",
-    background_color: "#0f1726",
-    theme_color: "#0f1726",
-    lang: "es",
-    categories: ["productivity", "medical", "business"],
+    orientation: "any",
+    background_color: "#0c1210",
+    theme_color: "#0c1210",
+    lang: "es-AR",
+    categories: ["business", "finance", "productivity"],
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
@@ -20,9 +20,9 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Nueva inspección", url: "/inspections/new" },
-      { name: "Modo campo (sin conexión)", url: "/field" },
-      { name: "Escanear QR o caravana", url: "/scan" },
+      { name: "Vender", url: "/pos" },
+      { name: "Caja", url: "/cash" },
+      { name: "Productos", url: "/products" },
     ],
   };
 }

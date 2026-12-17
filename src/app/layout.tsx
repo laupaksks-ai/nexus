@@ -7,20 +7,20 @@ import Script from "next/script";
 import { Splash, SPLASH_SCRIPT } from "@/components/motion/splash";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { NavProgress } from "@/components/motion/nav-progress";
+import { THEME_SCRIPT } from "@/components/layout/theme-toggle";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "VETGUARD — Animal Health Intelligence", template: "%s · VETGUARD" },
+  title: { default: "KIOSKO NEXUS — Gestión comercial inteligente", template: "%s · KIOSKO NEXUS" },
   description:
-    "VETGUARD es la plataforma de inteligencia y gestión de sanidad animal: registro de animales, inspecciones de campo, alertas, calendario sanitario, informes y asistente de IA.",
-  applicationName: "VETGUARD",
-  appleWebApp: { capable: true, title: "VETGUARD", statusBarStyle: "black-translucent" },
+    "KIOSKO NEXUS es el sistema de gestión para kioscos y pequeños comercios: punto de venta rápido, stock, caja, finanzas, proveedores, fiados y análisis con IA.",
+  applicationName: "KIOSKO NEXUS",
+  appleWebApp: { capable: true, title: "KIOSKO NEXUS", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f1726",
-  colorScheme: "dark",
+  themeColor: "#0c1210",
   width: "device-width",
   initialScale: 1,
   // Comportamiento de app instalada: sin zoom al tocar campos ni pellizcar.
@@ -31,9 +31,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es" className={`dark ${GeistSans.variable} ${GeistMono.variable} h-full`} suppressHydrationWarning>
+    <html lang="es-AR" className={`dark ${GeistSans.variable} ${GeistMono.variable} h-full`} style={{ colorScheme: "dark" }} suppressHydrationWarning>
       <body className="min-h-full font-sans">
-        <Script id="vg-splash" strategy="beforeInteractive">
+        <Script id="kn-theme" strategy="beforeInteractive">
+          {THEME_SCRIPT}
+        </Script>
+        <Script id="kn-splash" strategy="beforeInteractive">
           {SPLASH_SCRIPT}
         </Script>
         <Splash />

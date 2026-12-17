@@ -1,24 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
-import { syncOutbox } from "@/lib/offline/sync";
 
-/**
- * Registra el service worker (solo en producción) y sincroniza los registros
- * pendientes cuando vuelve la conexión.
- */
+/** Registra el service worker (solo en producción): app instalable y pantalla sin conexión. */
 export function PwaRegister() {
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then(() => warmCache())
-        .catch((e) => console.warn("[vetguard] service worker no registrado", e));
+        .catch((e) => console.warn("[kiosko-nexus] service worker no registrado", e));
     }
-    const onOnline = () => void syncOutbox().catch(() => undefined);
-    window.addEventListener("online", onOnline);
-    if (navigator.onLine) onOnline();
-    return () => window.removeEventListener("online", onOnline);
   }, []);
   return null;
 }

@@ -86,14 +86,13 @@ export async function updatePasswordAction(formData: FormData): Promise<ActionRe
 
 export async function updateProfileAction(formData: FormData): Promise<ActionResult> {
   try {
-    const { full_name: fullName, professional_id } = profileSchema.parse({
+    const { full_name: fullName } = profileSchema.parse({
       full_name: formData.get("fullName"),
-      professional_id: formData.get("professional_id"),
     });
     const supabase = await createClient();
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return { ok: false, error: "Sesión expirada." };
-    const { error } = await supabase.from("profiles").update({ full_name: fullName, professional_id: professional_id ?? null }).eq("id", auth.user.id);
+    const { error } = await supabase.from("profiles").update({ full_name: fullName }).eq("id", auth.user.id);
     if (error) throw error;
     await supabase.auth.updateUser({ data: { full_name: fullName } });
     return { ok: true, data: undefined, message: "Perfil actualizado." };
