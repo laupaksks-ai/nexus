@@ -27,7 +27,7 @@ Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de
 | 1 · Fundación | Esquema Postgres, RLS multi-comercio, roles y permisos configurables, auditoría, configuración, layout, PWA | ✅ |
 | 2 · Operaciones | Dashboard, Productos (CSV), Inventario, Punto de venta, Ventas y anulaciones, Caja y arqueo, Proveedores, Notificaciones | ✅ |
 | 3 · Administración | Compras y pagos a proveedores, deuda con proveedores, comparación de costos, Finanzas (ingresos/egresos y resultado) | ✅ |
-| 4 · Inteligencia | Estadísticas avanzadas, NEXUS AI con consultas controladas | 🔜 |
+| 4 · Inteligencia | Estadísticas avanzadas (productos, categorías, horarios, días de stock, CSV), NEXUS AI con consultas controladas de solo lectura | ✅ |
 | 5 · Calidad | Pruebas de punta a punta, accesibilidad, rendimiento | 🔜 |
 
 Las secciones del menú solo aparecen cuando están terminadas: no hay botones ni pantallas de muestra.
@@ -45,6 +45,8 @@ Las secciones del menú solo aparecen cuando están terminadas: no hay botones n
 | **Compras** | Compra recibida o pedido pendiente; búsqueda y escaneo de productos; costo sugerido (último del proveedor) con aviso si sube o baja; lotes y vencimientos; actualización opcional de costos; pago total, parcial o a deber, con efectivo de la caja o por otro medio; recepción posterior de pedidos; cancelación de pedidos sin pagos; deuda total y vencida por proveedor; comparación de costos entre proveedores. |
 | **Proveedores** | Ficha de contacto, productos asociados, deuda pendiente y acceso a sus compras. |
 | **Finanzas** | Ingresos y egresos del período (automáticos y manuales), egresos por categoría, resultado del negocio (facturación − costo de lo vendido − gastos), carga de gastos como alquiler, servicios o sueldos (pagados o no con la caja), anulación por contraasiento con motivo, categorías propias. |
+| **Estadísticas** | Período con comparación contra el anterior: facturación, margen bruto, ticket promedio, ventas; evolución diaria, horarios y días de la semana; categorías con participación y margen; rankings de productos (más facturan, más unidades, más ganancia, mejor margen, menos vendidos, se agotan pronto según el ritmo de venta, sin ventas con stock inmovilizado). Exportación CSV. Ganancias solo con permiso de costos. |
+| **NEXUS AI** | Chat que responde preguntas sobre el negocio (“¿cuánto vendí esta semana?”, “¿qué tengo que reponer?”, “¿cuánto le debo a cada proveedor?”) consultando la base con herramientas de **solo lectura**: resumen de ventas, ranking de productos, inventario, búsqueda de productos, caja, deuda con proveedores y finanzas. Cada herramienta respeta los permisos del usuario y el aislamiento entre comercios (corre con su sesión y RLS). No inventa cifras: si un dato no está, lo dice. No vende, no paga ni toca el stock. Historial por usuario (se puede ocultar), límite diario por comercio y registro de qué herramientas se usaron. Requiere `ANTHROPIC_API_KEY`; sin ella la pantalla explica cómo configurarlo y no muestra respuestas de ejemplo. |
 | **Notificaciones** | Stock bajo y agotado, vencimientos, diferencias de caja, gastos altos y productos sin movimiento; se resuelven solas al corregir la causa y se configuran por comercio. |
 | **Configuración** | Datos del comercio, reglas de negocio (stock negativo, días de aviso, tolerancia de caja…), usuarios e invitaciones, matriz de permisos por rol, medios de pago, categorías, auditoría. |
 
@@ -106,7 +108,7 @@ Si cambiás las migraciones, regenerá el archivo único con `npm run db:bundle`
 | `NEXT_PUBLIC_SUPABASE_URL` | Sí | Supabase → Project Settings → API → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sí | Supabase → Project Settings → API → clave `anon` / publishable |
 | `NEXT_PUBLIC_APP_URL` | Recomendada | URL pública de la app, sin barra final |
-| `ANTHROPIC_API_KEY` | No (etapa 4) | console.anthropic.com → API Keys. **Solo servidor.** |
+| `ANTHROPIC_API_KEY` | Solo para NEXUS AI | console.anthropic.com → API Keys. **Solo servidor** (nunca con prefijo `NEXT_PUBLIC_`). |
 | `ANTHROPIC_MODEL` | No | Por defecto `claude-opus-5-5` |
 | `AI_DAILY_LIMIT` | No | Consultas de IA por comercio y día (200) |
 | `TEST_DATABASE_URL` | Solo tests | Postgres local descartable |
@@ -136,4 +138,4 @@ Los tests de base aplican todas las migraciones sobre un Postgres real y prueban
 - **Sin conexión**: la app requiere conexión para vender (garantiza stock y caja consistentes). Sin red muestra una pantalla de aviso; el carrito en curso queda guardado en el dispositivo.
 - **Lector por cámara**: usa la API nativa `BarcodeDetector` (Chrome/Edge en Android y escritorio). En iPhone usá un lector Bluetooth/USB o escribí el código.
 - **Facturación electrónica**: no incluida. Los comprobantes son internos.
-- Estadísticas y NEXUS AI llegan en la etapa 4.
+- **NEXUS AI**: usa la API de Claude (modelo `claude-opus-5-5` por defecto) con *fallbacks* del lado del servidor activados: si el modelo principal rechaza una consulta, la API la reintenta con un modelo alternativo. Cada consulta tiene costo según el uso de la cuenta de Anthropic; `AI_DAILY_LIMIT` lo acota. Las preguntas y respuestas se guardan en la tabla `ai_messages` del comercio.

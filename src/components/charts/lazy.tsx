@@ -18,3 +18,8 @@ export const HourlyChart = dynamic(() => import("@/components/charts/sales-chart
   ssr: false,
   loading: () => <ChartSkeleton height={200} />,
 });
+
+export const WeekdayChart = dynamic(() => import("@/components/charts/sales-chart").then((m) => m.WeekdayChart), {
+  ssr: false,
+  loading: () => <ChartSkeleton height={200} />,
+});

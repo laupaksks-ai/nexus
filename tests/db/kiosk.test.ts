@@ -527,4 +527,47 @@ d("KIOSKO NEXUS — base de datos", () => {
       await expect(as(manager, (c) => c.query("insert into public.finance_categories (org_id, kind, name) values ($1, 'expense', 'Otra')", [orgA]))).rejects.toThrow(/row-level security/);
     });
   });
+
+  describe("estadísticas y NEXUS AI", () => {
+    const today = () => db.query("select public.org_local_date($1, now()) d", [orgA]).then((r) => r.rows[0].d as string);
+
+    it("product_stats: ranking con ganancia solo si se ven costos, y sin acceso entre comercios", async () => {
+      const d = await today();
+      const s = (await one<{ r: { products: { id: string; quantity: number; revenue: number; profit: number | null }[]; not_sold: unknown[]; view_cost: boolean } }>(owner, "select public.product_stats($1, $2::date - 6, $2::date) r", [orgA, d])).r;
+      expect(s.view_cost).toBe(true);
+      const c = s.products.find((p) => p.id === coca)!;
+      expect(num(c.quantity)).toBeGreaterThan(0);
+      expect(c.profit).not.toBeNull();
+      await revoke("products:view_cost");
+      const m = (await one<{ r: { products: { profit: number | null }[]; view_cost: boolean } }>(manager, "select public.product_stats($1, $2::date - 6, $2::date) r", [orgA, d])).r;
+      expect(m.view_cost).toBe(false);
+      expect(m.products.every((p) => p.profit === null)).toBe(true);
+      await grant("products:view_cost");
+      await expect(one(outsider, "select public.product_stats($1, current_date - 6, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+      await revoke("stats:view");
+      await revoke("dashboard:view");
+      await expect(one(cajero, "select public.product_stats($1, current_date - 6, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+      await grant("stats:view");
+      await grant("dashboard:view");
+    });
+
+    it("ai_messages: cada uno ve lo suyo, se oculta sin borrar y cuenta para el límite diario", async () => {
+      await as(manager, (c) => c.query("insert into public.ai_messages (org_id, question, answer, status) values ($1, '¿Cuánto vendí hoy?', 'Vendiste $ 1.500,00.', 'ok')", [orgA]));
+      await expect(as(manager, (c) => c.query("insert into public.ai_messages (org_id, question, status) values ($1, 'x', 'ok')", [orgA]))).rejects.toThrow(/check constraint/);
+      const usage = await one<{ n: number }>(manager, "select public.ai_usage_today($1) n", [orgA]);
+      expect(usage.n).toBe(1);
+      const others = await as(cajero, (c) => c.query("select count(*)::int n from public.ai_messages"));
+      expect(others.rows[0].n).toBe(0);
+      await expect(one(outsider, "select public.ai_usage_today($1)", [orgA])).rejects.toThrow(/forbidden/);
+      await expect(as(manager, (c) => c.query("delete from public.ai_messages where org_id = $1", [orgA]))).rejects.toThrow(/permission denied/);
+      await expect(as(manager, (c) => c.query("update public.ai_messages set answer = 'otra' where org_id = $1", [orgA]))).rejects.toThrow(/permission denied/);
+      const hidden = await as(manager, (c) => c.query("update public.ai_messages set hidden_at = now() where org_id = $1 and hidden_at is null", [orgA]));
+      expect(hidden.rowCount).toBe(1);
+      expect((await one<{ n: number }>(manager, "select public.ai_usage_today($1) n", [orgA])).n).toBe(1);
+      await revoke("ai:use");
+      await expect(as(cajero, (c) => c.query("insert into public.ai_messages (org_id, question, answer) values ($1, 'hola', 'chau')", [orgA]))).rejects.toThrow(/row-level security/);
+      await expect(one(cajero, "select public.ai_usage_today($1)", [orgA])).rejects.toThrow(/forbidden/);
+      await grant("ai:use");
+    });
+  });
 });

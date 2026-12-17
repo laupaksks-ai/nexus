@@ -70,7 +70,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 ];
 
 /** Secciones implementadas. Las demás se habilitan al completar su etapa. */
-export const READY_SECTIONS = new Set(["/dashboard", "/pos", "/sales", "/cash", "/products", "/inventory", "/purchases", "/suppliers", "/finance", "/notifications", "/settings"]);
+export const READY_SECTIONS = new Set(["/dashboard", "/pos", "/sales", "/cash", "/products", "/inventory", "/purchases", "/suppliers", "/finance", "/statistics", "/ai", "/notifications", "/settings"]);
 
 export function visibleNav(grant: Grant) {
   return NAV_GROUPS.map((g) => ({

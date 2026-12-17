@@ -96,3 +96,37 @@ export function HourlyChart({ data, height = 200 }: { data: { hour: number; tota
     </div>
   );
 }
+
+const WEEKDAYS = ["", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const WEEKDAYS_LONG = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+/** Ventas por día de la semana (1 = lunes … 7 = domingo). */
+export function WeekdayChart({ data, height = 200 }: { data: { dow: number; total: number; count: number }[]; height?: number }) {
+  const byDow = new Map(data.map((d) => [d.dow, d]));
+  const rows = Array.from({ length: 7 }, (_, i) => ({ dow: i + 1, total: byDow.get(i + 1)?.total ?? 0, count: byDow.get(i + 1)?.count ?? 0 }));
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.6} />
+          <XAxis dataKey="dow" tickFormatter={(d: number) => WEEKDAYS[d]} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} />
+          <YAxis tickFormatter={(v: number) => formatMoneyShort(v)} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} width={64} />
+          <Tooltip
+            cursor={{ fill: "var(--accent)", opacity: 0.4 }}
+            content={({ active, payload }) => {
+              const row = payload?.[0]?.payload as { dow: number; total: number; count: number } | undefined;
+              return (
+                <ChartTooltip
+                  active={active}
+                  label={row ? WEEKDAYS_LONG[row.dow] : undefined}
+                  rows={row ? [{ name: "Ventas", value: formatMoney(row.total), color: SERIES[1] }, { name: "Operaciones", value: String(row.count) }] : []}
+                />
+              );
+            }}
+          />
+          <Bar dataKey="total" fill={SERIES[1]} radius={[4, 4, 0, 0]} maxBarSize={36} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
