@@ -31,7 +31,7 @@ export default async function OrganizationSettingsPage() {
           <CardHeader>
             <div>
               <CardTitle>Reglas del negocio y notificaciones</CardTitle>
-              <CardDescription>Controles de stock, vencimientos, fiados, arqueo de caja y alertas.</CardDescription>
+              <CardDescription>Controles de stock, vencimientos, arqueo de caja y alertas.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>

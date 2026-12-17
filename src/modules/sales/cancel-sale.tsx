@@ -30,7 +30,7 @@ export function CancelSaleButton({ saleId, number }: { saleId: string; number: n
         <DialogHeader>
           <DialogTitle>¿Anular la venta #{number}?</DialogTitle>
           <DialogDescription>
-            Se repone el stock, se devuelve el efectivo desde la caja abierta, se revierte el ingreso en finanzas y, si fue fiado, la deuda del cliente. La venta queda
+            Se repone el stock, se devuelve el efectivo desde la caja abierta y se revierte el ingreso en finanzas. La venta queda
             registrada como anulada con tu usuario y el motivo.
           </DialogDescription>
         </DialogHeader>

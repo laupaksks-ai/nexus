@@ -90,7 +90,7 @@ export default async function CashPage({ searchParams }: PageProps<"/cash">) {
     <div className="grid gap-4">
       <PageHeader
         title="Caja"
-        description="Apertura, movimientos del cajón y arqueo al cierre. Las ventas en efectivo, cobros de fiado y pagos a proveedores impactan solos."
+        description="Apertura, movimientos del cajón y arqueo al cierre. Las ventas en efectivo y los pagos a proveedores impactan solos."
       />
 
       {details.map(({ session: s, expected, movements }) => {

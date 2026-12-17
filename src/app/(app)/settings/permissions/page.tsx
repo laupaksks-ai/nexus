@@ -14,13 +14,12 @@ export default async function PermissionsPage() {
   if (error) throw error;
   const matrix = {
     manager: (granted ?? []).filter((g) => g.role === "manager").map((g) => g.permission),
-    employee: (granted ?? []).filter((g) => g.role === "employee").map((g) => g.permission),
   };
   return (
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Permisos por rol</CardTitle>
+          <CardTitle>Permisos del Encargado</CardTitle>
           <CardDescription>
             El Administrador tiene siempre todos los permisos y es el único que administra usuarios y permisos. Los cambios rigen de inmediato, se aplican también en la base
             de datos y quedan registrados en la auditoría.

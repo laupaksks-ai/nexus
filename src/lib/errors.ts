@@ -41,7 +41,6 @@ const DB_MESSAGES: Record<string, string> = {
   invalid_status: "La operación no es posible en el estado actual.",
   reason_required: "Indicá el motivo (mínimo 3 caracteres).",
   product_not_found: "El producto no existe o está inactivo.",
-  customer_not_found: "El cliente no existe o está inactivo.",
   supplier_not_found: "El proveedor no existe.",
   register_not_found: "La caja no existe o está inactiva.",
   not_found: "El registro no existe.",
@@ -51,8 +50,6 @@ const DB_MESSAGES: Record<string, string> = {
   payment_required: "Indicá el medio de pago.",
   insufficient_payment: "El pago no cubre el total.",
   overpayment_non_cash: "Solo el efectivo admite vuelto: el pago con otros medios no puede superar el total.",
-  customer_required: "Para vender fiado elegí un cliente.",
-  credit_limit_exceeded: "La venta supera el límite de fiado del cliente.",
   payment_exceeds_debt: "El pago supera la deuda pendiente.",
   client_uuid_required: "Falta el identificador de la operación.",
   cash_closed: "La caja está cerrada. Abrila para registrar la operación.",
@@ -72,7 +69,6 @@ const DB_MESSAGES: Record<string, string> = {
   categories_org_name_unique: "Ya existe una categoría con ese nombre.",
   suppliers_org_name_unique: "Ya existe un proveedor con ese nombre.",
   payment_methods_org_name_unique: "Ya existe un medio de pago con ese nombre.",
-  payment_methods_one_account: "Ya existe un medio de pago de fiado.",
 };
 
 interface PgLikeError {

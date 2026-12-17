@@ -4,7 +4,6 @@ export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = {
   cash: "Efectivo",
   transfer: "Transferencia",
   card: "Tarjeta",
-  account: "Fiado (cuenta corriente)",
   other: "Otro",
 };
 
@@ -44,6 +43,5 @@ export const CASH_MOVEMENT_LABELS: Record<CashMovementType, string> = {
   expense: "Gasto",
   withdrawal: "Retiro",
   deposit: "Refuerzo de cambio",
-  credit_payment: "Cobro de fiado",
   supplier_payment: "Pago a proveedor",
 };

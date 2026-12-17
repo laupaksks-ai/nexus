@@ -1,6 +1,5 @@
 import "server-only";
 import type { OrgContext } from "@/lib/auth/session";
-import { READY_SECTIONS } from "@/components/layout/nav-items";
 import type { NotificationRow } from "@/types/domain";
 
 const SEVERITY_ORDER = { critical: 0, warning: 1, info: 2 } as const;
@@ -25,9 +24,6 @@ export function notificationHref(n: Pick<NotificationRow, "entity_type" | "entit
       return `/products/${n.entity_id}`;
     case "cash_session":
       return `/cash/${n.entity_id}`;
-    case "customer":
-      // La ficha de clientes y fiados llega en la etapa 3.
-      return READY_SECTIONS.has("/customers") ? `/customers/${n.entity_id}` : "/notifications";
     default:
       return "/notifications";
   }

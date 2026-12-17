@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, Minus, PackagePlus, Plus, Receipt, Search, ShoppingCart, SplitSquareHorizontal, Trash2, UserRound, X } from "lucide-react";
+import { CheckCircle2, Loader2, Minus, PackagePlus, Plus, Receipt, Search, ShoppingCart, SplitSquareHorizontal, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -42,14 +42,6 @@ export interface PosProduct {
   category: string | null;
 }
 
-export interface PosCustomer {
-  id: string;
-  name: string;
-  balance: number;
-  creditLimit: number | null;
-  document: string | null;
-}
-
 interface Method {
   id: string;
   name: string;
@@ -60,10 +52,9 @@ interface Draft {
   uuid: string;
   lines: CartLine[];
   discount: number;
-  customerId: string | null;
 }
 
-const newDraft = (): Draft => ({ uuid: crypto.randomUUID(), lines: [], discount: 0, customerId: null });
+const newDraft = (): Draft => ({ uuid: crypto.randomUUID(), lines: [], discount: 0 });
 function restoreDraft(storageKey: string, products: PosProduct[]): Draft {
   try {
     const raw = localStorage.getItem(storageKey);
@@ -77,7 +68,7 @@ function restoreDraft(storageKey: string, products: PosProduct[]): Draft {
       const p = current.get(l.productId);
       return p ? [{ ...l, name: p.name, price: p.price, stock: p.stock, discount: Math.min(l.discount, round2(p.price * l.quantity)) }] : [];
     });
-    return { ...d, lines };
+    return { uuid: d.uuid, discount: Number(d.discount) || 0, lines };
   } catch {
     return newDraft();
   }
@@ -89,7 +80,6 @@ export function PointOfSale({
   orgId,
   products,
   methods,
-  customers,
   sessions,
   canDiscount,
   allowNegativeStock,
@@ -97,7 +87,6 @@ export function PointOfSale({
   orgId: string;
   products: PosProduct[];
   methods: Method[];
-  customers: PosCustomer[];
   sessions: { id: string; label: string }[];
   canDiscount: boolean;
   allowNegativeStock: boolean;
@@ -189,8 +178,6 @@ export function PointOfSale({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [draft.lines.length, checkout, done]);
-
-  const customer = customers.find((c) => c.id === draft.customerId) ?? null;
 
   return (
     <div className="grid gap-4 lg:h-[calc(100dvh-7.5rem)] lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -392,20 +379,6 @@ export function PointOfSale({
               />
             </label>
           ) : null}
-          {customers.length ? (
-            <label className="flex items-center gap-2 text-sm">
-              <UserRound className="size-4 text-muted-foreground" />
-              <NativeSelect value={draft.customerId ?? ""} onChange={(e) => setDraft((d) => ({ ...d, customerId: e.target.value || null }))} aria-label="Cliente" className="h-8">
-                <option value="">Consumidor final</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.balance > 0 ? ` (debe ${formatMoney(c.balance)})` : ""}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-          ) : null}
           <div className="flex items-end justify-between pt-1">
             <span className="text-sm font-medium">Total</span>
             <span className="text-3xl font-semibold tracking-tight tabular">{formatMoney(totals.total)}</span>
@@ -420,7 +393,6 @@ export function PointOfSale({
         <CheckoutDialog
           total={totals.total}
           methods={methods}
-          customer={customer}
           onCancel={() => {
             setCheckout(false);
             focusSearch();
@@ -436,7 +408,6 @@ export function PointOfSale({
                 ),
                 payments: payments.map((p) => ({ method_id: p.methodId, amount: p.amount })),
                 discount: totals.discount,
-                customer_id: draft.customerId,
                 notes: notes || null,
               },
               sessionId,
@@ -520,13 +491,11 @@ export function PointOfSale({
 function CheckoutDialog({
   total,
   methods,
-  customer,
   onCancel,
   onConfirm,
 }: {
   total: number;
   methods: Method[];
-  customer: PosCustomer | null;
   onCancel: () => void;
   onConfirm: (payments: PaymentLine[], notes: string) => Promise<boolean>;
 }) {
@@ -544,10 +513,7 @@ function CheckoutDialog({
     ? rows.filter((r) => r.methodId).map((r) => ({ methodId: r.methodId, kind: kindOf(r.methodId), amount: parseAmount(r.amount) ?? 0 }))
     : [{ methodId: single, kind: singleKind, amount: singleKind === "cash" ? parseAmount(received) ?? total : total }];
   const status = paymentStatus(total, payments);
-  const usesAccount = payments.some((p) => p.kind === "account" && p.amount > 0);
-  const accountAmount = payments.filter((p) => p.kind === "account").reduce((s, p) => s + p.amount, 0);
-  const overLimit = Boolean(customer && customer.creditLimit !== null && usesAccount && customer.balance + accountAmount > customer.creditLimit);
-  const blocked = !status.ok || (usesAccount && !customer) || busy;
+  const blocked = !status.ok || busy;
 
   const confirm = async () => {
     if (blocked) return;
@@ -669,13 +635,6 @@ function CheckoutDialog({
           </dl>
 
           {status.nonCashExceeds ? <p className="text-sm text-destructive">Solo el efectivo admite vuelto: los otros medios no pueden superar el total.</p> : null}
-          {usesAccount && !customer ? <p className="text-sm text-destructive">Para vender fiado, elegí el cliente en el carrito.</p> : null}
-          {usesAccount && customer ? (
-            <p className={cn("text-sm", overLimit ? "text-destructive" : "text-muted-foreground")}>
-              {customer.name} queda debiendo {formatMoney(customer.balance + accountAmount)}
-              {customer.creditLimit !== null ? ` (límite ${formatMoney(customer.creditLimit)})` : ""}.
-            </p>
-          ) : null}
 
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Nota de la venta (opcional)" aria-label="Nota" />
 

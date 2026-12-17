@@ -14,13 +14,13 @@ export interface SaleResult {
 }
 
 function revalidateSales(id?: string) {
-  for (const p of ["/pos", "/sales", "/dashboard", "/cash", "/products", "/inventory", "/finance", "/customers"]) revalidatePath(p);
+  for (const p of ["/pos", "/sales", "/dashboard", "/cash", "/products", "/inventory", "/finance"]) revalidatePath(p);
   if (id) revalidatePath(`/sales/${id}`);
 }
 
 /**
  * Confirma una venta. La base valida precios (los toma de la base, no del
- * navegador), stock, permisos de descuento, medios de pago y fiado, y registra
+ * navegador), stock, permisos de descuento y medios de pago, y registra
  * venta + stock + caja + finanzas en una sola transacción. Reintentar con el
  * mismo client_uuid nunca duplica la venta.
  */
@@ -34,7 +34,6 @@ export async function createSaleAction(input: SaleInput, sessionId: string | nul
       p_items: sale.items,
       p_payments: sale.payments,
       p_discount: sale.discount,
-      p_customer: sale.customer_id,
       p_notes: sale.notes,
       p_session: optionalUuid.parse(sessionId),
     });

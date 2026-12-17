@@ -4,7 +4,7 @@
 -- =============================================================================
 -- Modelo de seguridad (SaaS multiempresa)
 --   * Cada fila de negocio lleva org_id (el comercio). RLS en todas las tablas.
---   * Roles: admin (Administrador), manager (Encargado), employee (Empleado).
+--   * Roles: admin (Administrador) y manager (Encargado).
 --   * Los permisos de cada rol son configurables por comercio (role_permissions).
 --     El Administrador siempre tiene todos los permisos.
 --   * Las operaciones críticas (ventas, stock, caja, finanzas) NO se escriben
@@ -14,7 +14,7 @@
 
 create extension if not exists pgcrypto;
 
-create type public.app_role as enum ('admin', 'manager', 'employee');
+create type public.app_role as enum ('admin', 'manager');
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -77,7 +77,6 @@ create table public.organizations (
   allow_negative_stock  boolean not null default false,
   expiry_warning_days   integer not null default 15 check (expiry_warning_days between 1 and 365),
   no_movement_days      integer not null default 30 check (no_movement_days between 7 and 365),
-  credit_due_days       integer not null default 30 check (credit_due_days between 1 and 365),
   expense_alert_amount  numeric(14,2) check (expense_alert_amount is null or expense_alert_amount > 0),
   cash_diff_tolerance   numeric(14,2) not null default 0 check (cash_diff_tolerance >= 0),
   created_by            uuid references auth.users (id) on delete set null,
@@ -91,7 +90,7 @@ create trigger organizations_updated_at before update on public.organizations
 create table public.memberships (
   org_id      uuid not null references public.organizations (id) on delete cascade,
   user_id     uuid not null references auth.users (id) on delete cascade,
-  role        public.app_role not null default 'employee',
+  role        public.app_role not null default 'manager',
   active      boolean not null default true,
   created_at  timestamptz not null default now(),
   primary key (org_id, user_id)
@@ -123,9 +122,6 @@ insert into public.permissions (key, label, module, sort_order) values
   ('cash:history',       'Ver el historial de cierres de caja',           'Caja',          51),
   ('purchases:manage',   'Registrar compras y pagos a proveedores',       'Compras',       60),
   ('suppliers:manage',   'Administrar proveedores',                       'Compras',       61),
-  ('customers:manage',   'Administrar clientes',                          'Clientes',      70),
-  ('credit:sell',        'Vender fiado (cuenta corriente)',               'Clientes',      71),
-  ('credit:collect',     'Cobrar fiados',                                 'Clientes',      72),
   ('finance:view',       'Ver finanzas y resultados',                     'Finanzas',      80),
   ('finance:manage',     'Registrar ingresos y egresos',                  'Finanzas',      81),
   ('stats:view',         'Ver estadísticas y analíticas',                 'Inteligencia',  90),
@@ -153,11 +149,7 @@ as $$
     'dashboard:view','pos:sell','pos:discount','sales:view_all','sales:cancel',
     'products:view','products:manage','products:view_cost','inventory:adjust',
     'cash:operate','cash:history','purchases:manage','suppliers:manage',
-    'customers:manage','credit:sell','credit:collect','finance:view','stats:view','ai:use'
-  ]) p
-  union all
-  select 'employee'::public.app_role, p from unnest(array[
-    'pos:sell','products:view','cash:operate','customers:manage','credit:sell','credit:collect'
+    'finance:view','stats:view','ai:use'
   ]) p;
 $$;
 
@@ -288,7 +280,7 @@ create table public.invitations (
   id           uuid primary key default gen_random_uuid(),
   org_id       uuid not null references public.organizations (id) on delete cascade,
   email        text not null check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  role         public.app_role not null default 'employee',
+  role         public.app_role not null default 'manager',
   token        uuid not null unique default gen_random_uuid(),
   invited_by   uuid references auth.users (id) on delete set null default auth.uid(),
   expires_at   timestamptz not null default now() + interval '7 days',

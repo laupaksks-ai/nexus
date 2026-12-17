@@ -17,7 +17,7 @@ create table public.finance_categories (
   org_id      uuid not null references public.organizations (id) on delete cascade,
   kind        text not null check (kind in ('income', 'expense')),
   name        text not null check (char_length(btrim(name)) between 2 and 60),
-  system_key  text check (system_key in ('sales', 'credit_collection', 'other_income', 'extraordinary_income',
+  system_key  text check (system_key in ('sales', 'other_income', 'extraordinary_income',
                                         'purchases', 'services', 'rent', 'operating', 'transport', 'salaries', 'taxes', 'other_expense')),
   created_at  timestamptz not null default now()
 );
@@ -61,10 +61,10 @@ create table public.cash_movements (
   id              bigint generated always as identity primary key,
   org_id          uuid not null references public.organizations (id) on delete cascade,
   session_id      uuid not null references public.cash_sessions (id) on delete cascade,
-  type            text not null check (type in ('opening', 'sale', 'sale_cancel', 'income', 'expense', 'withdrawal', 'deposit', 'credit_payment', 'supplier_payment')),
+  type            text not null check (type in ('opening', 'sale', 'sale_cancel', 'income', 'expense', 'withdrawal', 'deposit', 'supplier_payment')),
   amount          numeric(14,2) not null,          -- con signo: + entra al cajón, − sale
   description     text check (char_length(description) <= 300),
-  reference_type  text check (reference_type in ('sale', 'finance', 'customer_payment', 'supplier_payment')),
+  reference_type  text check (reference_type in ('sale', 'finance', 'supplier_payment')),
   reference_id    uuid,
   created_by      uuid references auth.users (id) on delete set null default auth.uid(),
   created_at      timestamptz not null default now(),
@@ -83,7 +83,7 @@ create table public.finance_movements (
   payment_method_id  uuid references public.payment_methods (id),
   occurred_on        date not null,
   description        text check (char_length(description) <= 300),
-  source             text not null default 'manual' check (source in ('manual', 'sale', 'sale_cancel', 'credit_payment', 'purchase', 'supplier_payment', 'cash', 'reversal')),
+  source             text not null default 'manual' check (source in ('manual', 'sale', 'sale_cancel', 'purchase', 'supplier_payment', 'cash', 'reversal')),
   source_id          uuid,
   cash_session_id    uuid references public.cash_sessions (id),
   reverses_id        uuid references public.finance_movements (id),
@@ -336,7 +336,7 @@ begin
   end if;
   if p_method is not null then
     select * into v_method from public.payment_methods where id = p_method and org_id = p_org;
-    if not found or v_method.kind = 'account' then
+    if not found then
       raise exception 'invalid_payment_method' using errcode = 'P0001';
     end if;
   end if;

@@ -24,7 +24,6 @@ export interface Organization {
   allow_negative_stock: boolean;
   expiry_warning_days: number;
   no_movement_days: number;
-  credit_due_days: number;
   expense_alert_amount: number | null;
   cash_diff_tolerance: number;
   notify_kinds: string[];
@@ -32,7 +31,7 @@ export interface Organization {
 }
 
 export type ProductUnit = "unit" | "kg" | "l";
-export type PaymentKind = "cash" | "transfer" | "card" | "account" | "other";
+export type PaymentKind = "cash" | "transfer" | "card" | "other";
 
 export interface Category {
   id: string;
@@ -135,7 +134,7 @@ export interface CashSummary {
   cancelled_count: number;
 }
 
-export type CashMovementType = "opening" | "sale" | "sale_cancel" | "income" | "expense" | "withdrawal" | "deposit" | "credit_payment" | "supplier_payment";
+export type CashMovementType = "opening" | "sale" | "sale_cancel" | "income" | "expense" | "withdrawal" | "deposit" | "supplier_payment";
 
 export interface CashMovement {
   id: number;
@@ -153,7 +152,6 @@ export interface Sale {
   number: number;
   status: "completed" | "cancelled";
   cash_session_id: string;
-  customer_id: string | null;
   subtotal: number;
   discount_total: number;
   total: number;
@@ -183,23 +181,9 @@ export interface SaleItem {
   position: number;
 }
 
-export interface Customer {
-  id: string;
-  name: string;
-  phone: string | null;
-  email: string | null;
-  document: string | null;
-  address: string | null;
-  notes: string | null;
-  credit_limit: number | null;
-  due_days: number | null;
-  balance: number;
-  active: boolean;
-}
-
 export interface NotificationRow {
   id: string;
-  kind: "low_stock" | "out_of_stock" | "expiring" | "expired" | "cash_difference" | "overdue_credit" | "high_expense" | "no_movement";
+  kind: "low_stock" | "out_of_stock" | "expiring" | "expired" | "cash_difference" | "high_expense" | "no_movement";
   severity: "critical" | "warning" | "info";
   title: string;
   body: string | null;

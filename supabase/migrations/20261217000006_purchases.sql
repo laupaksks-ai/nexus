@@ -106,7 +106,7 @@ declare
   v_name    text;
 begin
   select * into v_method from public.payment_methods where id = p_method and org_id = p_org and active;
-  if not found or v_method.kind = 'account' then
+  if not found then
     raise exception 'invalid_payment_method' using errcode = 'P0001';
   end if;
   if p_from_cash then

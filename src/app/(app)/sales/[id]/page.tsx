@@ -21,16 +21,15 @@ export default async function SalePage({ params }: PageProps<"/sales/[id]">) {
   const { id } = await params;
   if (!uuid.safeParse(id).success) notFound();
 
-  // RLS: un empleado sin sales:view_all solo ve sus propias ventas.
+  // RLS: un usuario sin sales:view_all solo ve sus propias ventas.
   const { data } = await ctx.supabase
     .from("sales")
-    .select("*, customers(id, name), sale_items(*), sale_payments(amount, tendered, payment_methods(name, kind))")
+    .select("*, sale_items(*), sale_payments(amount, tendered, payment_methods(name, kind))")
     .eq("org_id", ctx.org.id)
     .eq("id", id)
     .maybeSingle();
   if (!data) notFound();
   const sale = data as Sale & {
-    customers: { id: string; name: string } | null;
     sale_items: SaleItem[];
     sale_payments: { amount: number; tendered: number; payment_methods: { name: string; kind: string } | null }[];
   };
@@ -70,12 +69,6 @@ export default async function SalePage({ params }: PageProps<"/sales/[id]">) {
             <dd className="text-right">{formatDateTime(sale.created_at)}</dd>
             <dt>Atendió</dt>
             <dd className="text-right">{sale.created_by ? people.get(sale.created_by) ?? "—" : "—"}</dd>
-            {sale.customers ? (
-              <>
-                <dt>Cliente</dt>
-                <dd className="text-right">{sale.customers.name}</dd>
-              </>
-            ) : null}
           </dl>
 
           {cancelled ? (

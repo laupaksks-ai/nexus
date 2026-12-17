@@ -13,7 +13,6 @@ const ENTITY_LABELS: Record<string, string> = {
   products: "Producto",
   categories: "Categoría",
   suppliers: "Proveedor",
-  customers: "Cliente",
   payment_methods: "Medio de pago",
   memberships: "Usuario",
   role_permissions: "Permiso",

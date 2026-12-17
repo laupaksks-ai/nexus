@@ -1,13 +1,13 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight, BarChart3, Boxes, BrainCircuit, HandCoins, Receipt, ShieldCheck, ShoppingCart, Smartphone, Truck, Vault, Wallet } from "lucide-react";
+import { ArrowRight, BarChart3, Boxes, BrainCircuit, Receipt, ShieldCheck, ShoppingCart, Smartphone, Truck, Vault, Wallet } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { getUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "KIOSKO NEXUS — Gestión comercial inteligente",
-  description: "Punto de venta rápido, stock, caja, finanzas, proveedores, fiados y análisis para kioscos y pequeños comercios de Argentina.",
+  description: "Punto de venta rápido, stock, caja, finanzas, proveedores y análisis para kioscos y pequeños comercios de Argentina.",
 };
 
 const MODULES = [
@@ -16,7 +16,6 @@ const MODULES = [
   { icon: Vault, title: "Caja y arqueo", text: "Apertura, retiros, gastos y cierre con efectivo esperado contra contado. Las diferencias quedan registradas." },
   { icon: Wallet, title: "Ganancia real", text: "Separa facturación, costo, ganancia bruta, gastos y efectivo disponible. Nada de confundir ventas con ganancia." },
   { icon: Truck, title: "Proveedores y compras", text: "Recepción de mercadería, actualización de costos y comparación de precios entre proveedores." },
-  { icon: HandCoins, title: "Fiados bajo control", text: "Cuenta corriente por cliente, límites, vencimientos y pagos parciales." },
   { icon: BarChart3, title: "Estadísticas", text: "Más vendidos, márgenes, ventas por hora y día, rotación y productos sin movimiento." },
   { icon: BrainCircuit, title: "NEXUS AI", text: "Preguntale a tu negocio en lenguaje natural. Responde con tus datos reales, nunca inventa cifras." },
   { icon: ShieldCheck, title: "Seguro y multiusuario", text: "Roles con permisos configurables, auditoría y datos aislados por comercio." },
@@ -57,7 +56,7 @@ export default async function LandingPage() {
               Vendé rápido. <span className="text-gradient">Sabé cuánto ganás.</span>
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg text-muted-foreground animate-fade-up [animation-delay:80ms]">
-              KIOSKO NEXUS reúne caja, stock, compras, fiados y finanzas en un solo sistema, conectado de punta a punta: cada venta descuenta stock, mueve la caja y actualiza
+              KIOSKO NEXUS reúne caja, stock, compras y finanzas en un solo sistema, conectado de punta a punta: cada venta descuenta stock, mueve la caja y actualiza
               tus números al instante.
             </p>
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3 animate-fade-up [animation-delay:140ms]">
@@ -101,7 +100,7 @@ export default async function LandingPage() {
               <li>· Escaneo con la cámara del celular.</li>
               <li>· Pesos argentinos, fechas DD/MM/AAAA y horario de Córdoba.</li>
               <li>· Modo oscuro y claro.</li>
-              <li>· Roles: Administrador, Encargado y Empleado.</li>
+              <li>· Roles: Administrador y Encargado.</li>
             </ul>
           </div>
           <p className="mx-auto mt-10 max-w-3xl text-center text-xs leading-relaxed text-muted-foreground">

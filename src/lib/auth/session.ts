@@ -10,7 +10,7 @@ import type { Organization, Profile } from "@/types/domain";
 export const ACTIVE_ORG_COOKIE = "kn_org";
 
 export const ORG_COLUMNS =
-  "id, name, slug, legal_name, tax_id, address, phone, timezone, currency, receipt_footer, allow_negative_stock, expiry_warning_days, no_movement_days, credit_due_days, expense_alert_amount, cash_diff_tolerance, notify_kinds, created_at";
+  "id, name, slug, legal_name, tax_id, address, phone, timezone, currency, receipt_footer, allow_negative_stock, expiry_warning_days, no_movement_days, expense_alert_amount, cash_diff_tolerance, notify_kinds, created_at";
 
 export interface OrgContext extends Grant {
   supabase: Awaited<ReturnType<typeof createClient>>;

@@ -11,7 +11,7 @@ export interface PermissionRow {
   module: string;
 }
 
-type Matrix = Record<"manager" | "employee", string[]>;
+type Matrix = Record<"manager", string[]>;
 
 /** Matriz de permisos editable: cada cambio se guarda al instante (y queda auditado). */
 export function PermissionsMatrix({ permissions, granted }: { permissions: PermissionRow[]; granted: Matrix }) {
@@ -32,19 +32,18 @@ export function PermissionsMatrix({ permissions, granted }: { permissions: Permi
   const modules = [...new Set(permissions.map((p) => p.module))];
   return (
     <div className={cn("overflow-x-auto", pending && "cursor-progress")}>
-      <table className="w-full min-w-[560px] text-sm">
+      <table className="w-full min-w-[440px] text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
             <th className="py-2 pr-4 font-medium">Permiso</th>
             <th className="w-28 py-2 text-center font-medium">Administrador</th>
             <th className="w-28 py-2 text-center font-medium">Encargado</th>
-            <th className="w-28 py-2 text-center font-medium">Empleado</th>
           </tr>
         </thead>
         {modules.map((m) => (
           <tbody key={m}>
             <tr>
-              <td colSpan={4} className="pb-1 pt-4 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+              <td colSpan={3} className="pb-1 pt-4 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
                 {m}
               </td>
             </tr>
@@ -56,13 +55,13 @@ export function PermissionsMatrix({ permissions, granted }: { permissions: Permi
                   <td className="text-center">
                     <input type="checkbox" checked disabled aria-label={`${p.label}: Administrador`} className="size-4 accent-[var(--primary)] opacity-60" />
                   </td>
-                  {(["manager", "employee"] as const).map((role) => (
+                  {(["manager"] as const).map((role) => (
                     <td key={role} className="text-center">
                       <input
                         type="checkbox"
                         checked={state[role].includes(p.key)}
                         onChange={(e) => toggle(role, p.key, e.target.checked)}
-                        aria-label={`${p.label}: ${role === "manager" ? "Encargado" : "Empleado"}`}
+                        aria-label={`${p.label}: Encargado`}
                         className="size-4 cursor-pointer accent-[var(--primary)]"
                       />
                     </td>

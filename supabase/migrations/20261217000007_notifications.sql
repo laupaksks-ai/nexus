@@ -6,13 +6,13 @@
 -- =============================================================================
 
 alter table public.organizations
-  add column notify_kinds text[] not null default array['low_stock', 'out_of_stock', 'expiring', 'expired', 'cash_difference', 'overdue_credit', 'high_expense', 'no_movement'],
+  add column notify_kinds text[] not null default array['low_stock', 'out_of_stock', 'expiring', 'expired', 'cash_difference', 'high_expense', 'no_movement'],
   add column notifications_refreshed_at timestamptz;
 
 create table public.notifications (
   id           uuid primary key default gen_random_uuid(),
   org_id       uuid not null references public.organizations (id) on delete cascade,
-  kind         text not null check (kind in ('low_stock', 'out_of_stock', 'expiring', 'expired', 'cash_difference', 'overdue_credit', 'high_expense', 'no_movement')),
+  kind         text not null check (kind in ('low_stock', 'out_of_stock', 'expiring', 'expired', 'cash_difference', 'high_expense', 'no_movement')),
   severity     text not null check (severity in ('critical', 'warning', 'info')),
   title        text not null,
   body         text,
@@ -85,15 +85,6 @@ begin
   from public.cash_sessions s
   where s.org_id = p_org and s.status = 'closed' and s.closed_at > now() - interval '7 days'
     and abs(s.difference) > v_o.cash_diff_tolerance;
-
-  -- Fiados vencidos (deuda con ventas fiadas cuyo vencimiento ya pasó)
-  insert into _kn_current
-  select 'overdue_credit', 'warning', 'Fiado vencido: ' || c.name,
-         format('Debe %s. Venció el %s.', c.balance, to_char(min(m.due_on), 'DD/MM/YYYY')),
-         'customer', c.id, 'overdue:' || c.id
-  from public.customers c join public.customer_movements m on m.customer_id = c.id and m.type = 'sale'
-  where c.org_id = p_org and c.balance > 0 and m.due_on < v_today
-  group by c.id, c.name, c.balance;
 
   -- Gastos elevados (egresos de hoy por encima del umbral configurado)
   if v_o.expense_alert_amount is not null then

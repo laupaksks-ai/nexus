@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { can } from "@/lib/auth/permissions";
 import { requireOrg } from "@/lib/auth/session";
 import { OpenCashForm } from "@/modules/cash/cash-forms";
-import type { PosCustomer, PosProduct } from "@/modules/sales/pos";
+import type { PosProduct } from "@/modules/sales/pos";
 import { PointOfSaleClient } from "@/modules/sales/pos-loader";
 import type { PaymentMethod } from "@/types/domain";
 
@@ -17,7 +17,6 @@ const MAX_PRODUCTS = 10_000;
 
 export default async function PosPage() {
   const ctx = await requireOrg("pos:sell");
-  const canCredit = can(ctx, "credit:sell");
 
   const { data: sessions } = await ctx.supabase.from("cash_sessions").select("id, number, cash_registers(name)").eq("org_id", ctx.org.id).eq("status", "open").order("opened_at");
   const open = (sessions ?? []) as unknown as { id: string; number: number; cash_registers: { name: string } | null }[];
@@ -83,22 +82,14 @@ export default async function PosPage() {
     if (rows.length < 1000) break;
   }
 
-  const [{ data: methods }, { data: customers }] = await Promise.all([
-    ctx.supabase.from("payment_methods").select("id, name, kind, active, sort_order").eq("org_id", ctx.org.id).eq("active", true).order("sort_order"),
-    canCredit
-      ? ctx.supabase.from("customers").select("id, name, balance, credit_limit, document").eq("org_id", ctx.org.id).eq("active", true).order("name").limit(2000)
-      : Promise.resolve({ data: [] }),
-  ]);
-  const payMethods = ((methods ?? []) as PaymentMethod[]).filter((m) => m.kind !== "account" || canCredit);
+  const { data: methods } = await ctx.supabase.from("payment_methods").select("id, name, kind, active, sort_order").eq("org_id", ctx.org.id).eq("active", true).order("sort_order");
+  const payMethods = (methods ?? []) as PaymentMethod[];
 
   return (
     <PointOfSaleClient
       orgId={ctx.org.id}
       products={products}
       methods={payMethods.map((m) => ({ id: m.id, name: m.name, kind: m.kind }))}
-      customers={((customers ?? []) as { id: string; name: string; balance: number; credit_limit: number | null; document: string | null }[]).map(
-        (c): PosCustomer => ({ id: c.id, name: c.name, balance: Number(c.balance), creditLimit: c.credit_limit === null ? null : Number(c.credit_limit), document: c.document }),
-      )}
       sessions={open.map((s) => ({ id: s.id, label: `${s.cash_registers?.name ?? "Caja"} · turno #${s.number}` }))}
       canDiscount={can(ctx, "pos:discount")}
       allowNegativeStock={ctx.org.allow_negative_stock}

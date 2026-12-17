@@ -19,7 +19,7 @@ export default async function PaymentsSettingsPage() {
           <div>
             <CardTitle>Medios de pago</CardTitle>
             <CardDescription>
-              Solo el efectivo entra al cajón y admite vuelto. El fiado genera deuda en la cuenta del cliente. Los medios usados no se borran: se desactivan.
+              Solo el efectivo entra al cajón y admite vuelto. Los medios usados no se borran: se desactivan.
             </CardDescription>
           </div>
         </CardHeader>

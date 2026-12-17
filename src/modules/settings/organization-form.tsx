@@ -60,7 +60,6 @@ export const NOTIFICATION_LABELS: Record<(typeof NOTIFICATION_KINDS)[number], st
   expiring: "Próximos vencimientos",
   expired: "Productos vencidos",
   cash_difference: "Diferencias de caja",
-  overdue_credit: "Fiados vencidos",
   high_expense: "Gastos elevados",
   no_movement: "Productos sin ventas",
 };
@@ -82,9 +81,6 @@ export function BusinessRulesForm({ org }: { org: Organization }) {
       </FormField>
       <FormField label="Producto sin movimiento después de (días)" htmlFor="no_movement_days" error={fieldErrors.no_movement_days}>
         <Input id="no_movement_days" name="no_movement_days" type="number" min={7} max={365} defaultValue={org.no_movement_days} />
-      </FormField>
-      <FormField label="Plazo de los fiados (días)" htmlFor="credit_due_days" error={fieldErrors.credit_due_days} hint="Se puede cambiar por cliente.">
-        <Input id="credit_due_days" name="credit_due_days" type="number" min={1} max={365} defaultValue={org.credit_due_days} />
       </FormField>
       <FormField label="Tolerancia de diferencia de caja ($)" htmlFor="cash_diff_tolerance" error={fieldErrors.cash_diff_tolerance} hint="Diferencias mayores exigen una observación al cerrar.">
         <Input id="cash_diff_tolerance" name="cash_diff_tolerance" inputMode="decimal" defaultValue={formatNumber(org.cash_diff_tolerance)} />

@@ -3,7 +3,6 @@ import {
   Bell,
   Boxes,
   BrainCircuit,
-  HandCoins,
   LayoutDashboard,
   Package,
   ReceiptText,
@@ -51,7 +50,6 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Administración",
     items: [
-      { href: "/customers", label: "Clientes y fiados", icon: HandCoins, anyOf: ["customers:manage", "credit:collect"] },
       { href: "/finance", label: "Finanzas", icon: Wallet, anyOf: ["finance:view"] },
     ],
   },

@@ -58,7 +58,7 @@ export function DeleteOrganizationButton({ orgName }: { orgName: string }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Eliminar “{orgName}”</AlertDialogTitle>
           <AlertDialogDescription>
-            Se eliminarán de forma permanente clientes, productos, ventas, movimientos, conversaciones de IA y miembros. Esta acción no se puede deshacer.
+            Se eliminarán de forma permanente productos, proveedores, ventas, movimientos, conversaciones de IA y miembros. Esta acción no se puede deshacer.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-1.5">

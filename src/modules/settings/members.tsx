@@ -81,8 +81,8 @@ export function InviteMemberDialog({ disabledReason }: { disabledReason?: string
             <FormField label="Correo electrónico" htmlFor="invite-email" error={fieldErrors.email}>
               <Input id="invite-email" name="email" type="email" required autoComplete="off" placeholder="persona@empresa.com" />
             </FormField>
-            <FormField label="Rol" htmlFor="invite-role" error={fieldErrors.role} hint="Empleado: vende y consulta productos. Encargado: además gestiona inventario, caja y compras. Administrador: control total. Los permisos se ajustan en Configuración → Permisos.">
-              <NativeSelect id="invite-role" name="role" defaultValue="employee">
+            <FormField label="Rol" htmlFor="invite-role" error={fieldErrors.role} hint="Encargado: atiende el kiosco (ventas, inventario, caja y compras). Administrador: control total, usuarios y permisos. Lo que puede hacer el Encargado se ajusta en Configuración → Permisos.">
+              <NativeSelect id="invite-role" name="role" defaultValue="manager">
                 {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
                   <option key={r} value={r}>
                     {ROLE_LABELS[r]}

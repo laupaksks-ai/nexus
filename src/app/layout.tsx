@@ -13,7 +13,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "KIOSKO NEXUS — Gestión comercial inteligente", template: "%s · KIOSKO NEXUS" },
   description:
-    "KIOSKO NEXUS es el sistema de gestión para kioscos y pequeños comercios: punto de venta rápido, stock, caja, finanzas, proveedores, fiados y análisis con IA.",
+    "KIOSKO NEXUS es el sistema de gestión para kioscos y pequeños comercios: punto de venta rápido, stock, caja, finanzas, proveedores y análisis con IA.",
   applicationName: "KIOSKO NEXUS",
   appleWebApp: { capable: true, title: "KIOSKO NEXUS", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },

@@ -1,93 +1,6 @@
 -- =============================================================================
--- KIOSKO NEXUS — 0005 Clientes, fiados (cuenta corriente) y ventas
+-- KIOSKO NEXUS — 0005 Ventas
 -- =============================================================================
-
-create table public.customers (
-  id            uuid primary key default gen_random_uuid(),
-  org_id        uuid not null references public.organizations (id) on delete cascade,
-  name          text not null check (char_length(btrim(name)) between 2 and 100),
-  phone         text check (char_length(phone) <= 40),
-  email         text check (email is null or email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  document      text check (char_length(document) <= 20),
-  address       text check (char_length(address) <= 200),
-  notes         text check (char_length(notes) <= 1000),
-  credit_limit  numeric(14,2) check (credit_limit is null or credit_limit >= 0),
-  due_days      integer check (due_days is null or due_days between 1 and 365),  -- vencimiento propio (si no, el del comercio)
-  balance       numeric(14,2) not null default 0,   -- deuda actual; solo cambia por customer_movements
-  active        boolean not null default true,
-  created_by    uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at    timestamptz not null default now(),
-  updated_at    timestamptz not null default now()
-);
-create index customers_org_name_idx on public.customers (org_id, lower(name));
-create trigger customers_updated_at before update on public.customers for each row execute function public.set_updated_at();
-create trigger customers_org_immutable before update on public.customers for each row execute function public.prevent_org_change();
-create trigger customers_audit after insert or delete or update of name, phone, email, document, address, notes, credit_limit, due_days, active
-  on public.customers for each row execute function public.audit_row();
-
-create or replace function public.customers_before_insert()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  new.balance := 0;
-  return new;
-end;
-$$;
-create trigger customers_before_insert before insert on public.customers for each row execute function public.customers_before_insert();
-
--- Libro de la cuenta corriente: + aumenta la deuda (venta fiada), − la reduce (pago).
-create table public.customer_movements (
-  id                 uuid primary key default gen_random_uuid(),
-  org_id             uuid not null references public.organizations (id) on delete cascade,
-  customer_id        uuid not null references public.customers (id),
-  type               text not null check (type in ('sale', 'sale_cancel', 'payment', 'payment_void', 'adjustment')),
-  amount             numeric(14,2) not null check (amount <> 0),
-  balance_after      numeric(14,2) not null,
-  due_on             date,
-  sale_id            uuid,
-  payment_method_id  uuid references public.payment_methods (id),
-  client_uuid        uuid,
-  notes              text check (char_length(notes) <= 300),
-  created_by         uuid references auth.users (id) on delete set null default auth.uid(),
-  created_at         timestamptz not null default now()
-);
-create index customer_movements_customer_idx on public.customer_movements (customer_id, created_at desc);
-create unique index customer_movements_client_uuid on public.customer_movements (org_id, client_uuid) where client_uuid is not null;
-create trigger customer_movements_immutable before update or delete on public.customer_movements
-  for each row when (pg_trigger_depth() = 0) execute function public.immutable_row();
-
-create or replace function public.apply_customer_movement(
-  p_org uuid, p_customer uuid, p_type text, p_amount numeric,
-  p_sale uuid default null, p_method uuid default null, p_notes text default null, p_client_uuid uuid default null, p_due_on date default null
-)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_c     public.customers;
-  v_after numeric(14,2);
-  v_id    uuid;
-begin
-  select * into v_c from public.customers where id = p_customer and org_id = p_org for update;
-  if not found then
-    raise exception 'customer_not_found' using errcode = 'P0001';
-  end if;
-  v_after := v_c.balance + p_amount;
-  if p_type = 'sale' and v_c.credit_limit is not null and v_after > v_c.credit_limit then
-    raise exception 'credit_limit_exceeded' using errcode = 'P0001',
-      detail = format('Límite %s, deuda resultante %s', v_c.credit_limit, v_after);
-  end if;
-  update public.customers set balance = v_after where id = p_customer;
-  insert into public.customer_movements (org_id, customer_id, type, amount, balance_after, due_on, sale_id, payment_method_id, notes, client_uuid)
-  values (p_org, p_customer, p_type, p_amount, v_after, p_due_on, p_sale, p_method, nullif(btrim(p_notes), ''), p_client_uuid)
-  returning id into v_id;
-  return v_id;
-end;
-$$;
 
 -- ---------------------------------------------------------------------------
 -- Ventas
@@ -99,7 +12,6 @@ create table public.sales (
   client_uuid       uuid not null,                 -- idempotencia: reintentos no duplican la venta
   status            text not null default 'completed' check (status in ('completed', 'cancelled')),
   cash_session_id   uuid not null references public.cash_sessions (id),
-  customer_id       uuid references public.customers (id),
   subtotal          numeric(14,2) not null check (subtotal >= 0),
   discount_total    numeric(14,2) not null default 0 check (discount_total >= 0),
   total             numeric(14,2) not null check (total >= 0),
@@ -123,7 +35,6 @@ create table public.sales (
 create index sales_org_created_idx on public.sales (org_id, created_at desc);
 create index sales_org_date_idx on public.sales (org_id, local_date) where status = 'completed';
 create index sales_session_idx on public.sales (cash_session_id);
-create index sales_customer_idx on public.sales (customer_id) where customer_id is not null;
 
 create table public.sale_items (
   id              uuid primary key default gen_random_uuid(),
@@ -194,7 +105,6 @@ create or replace function public.create_sale(
   p_items        jsonb,
   p_payments     jsonb,
   p_discount     numeric default 0,
-  p_customer     uuid default null,
   p_notes        text default null,
   p_session      uuid default null
 )
@@ -231,11 +141,9 @@ declare
   v_tendered   numeric(14,2) := 0;
   v_cash_in    numeric(14,2) := 0;
   v_non_cash   numeric(14,2) := 0;
-  v_account    numeric(14,2) := 0;
   v_change     numeric(14,2);
   v_remaining  numeric(14,2);
   v_apply      numeric(14,2);
-  v_due_days   integer;
   v_cat_sales  uuid := public.finance_category_id(p_org, 'sales');
   v_methods    jsonb := '[]'::jsonb;
 begin
@@ -266,10 +174,6 @@ begin
 
   v_session := public.open_session_for(p_org, p_session);
   perform 1 from public.cash_sessions where id = v_session for share;
-
-  if p_customer is not null and not exists (select 1 from public.customers where id = p_customer and org_id = p_org and active) then
-    raise exception 'customer_not_found' using errcode = 'P0001';
-  end if;
 
   -- 1) Calcular las líneas con precios y costos de la base
   for v_item in select value from jsonb_array_elements(p_items)
@@ -342,8 +246,6 @@ begin
     v_tendered := v_tendered + v_amount;
     if v_method.kind = 'cash' then
       v_cash_in := v_cash_in + v_amount;
-    elsif v_method.kind = 'account' then
-      v_account := v_account + v_amount;
     else
       v_non_cash := v_non_cash + v_amount;
     end if;
@@ -354,23 +256,16 @@ begin
     raise exception 'insufficient_payment' using errcode = 'P0001',
       detail = format('Total %s, pagado %s', v_total, v_tendered);
   end if;
-  if v_non_cash + v_account > v_total then
+  if v_non_cash > v_total then
     raise exception 'overpayment_non_cash' using errcode = 'P0001';
   end if;
   v_change := v_tendered - v_total;   -- siempre ≤ efectivo entregado
 
-  if v_account > 0 then
-    if p_customer is null then
-      raise exception 'customer_required' using errcode = 'P0001';
-    end if;
-    perform public.require_permission(p_org, 'credit:sell');
-  end if;
-
   -- 3) Registrar la venta, sus ítems y el stock
   v_number := public.next_counter(p_org, 'sale');
-  insert into public.sales (id, org_id, number, client_uuid, cash_session_id, customer_id, subtotal, discount_total, total,
+  insert into public.sales (id, org_id, number, client_uuid, cash_session_id, subtotal, discount_total, total,
                             cost_total, paid_total, change_amount, items_count, notes, local_date)
-  values (v_sale, p_org, v_number, p_client_uuid, v_session, p_customer, v_subtotal, v_discount, v_total,
+  values (v_sale, p_org, v_number, p_client_uuid, v_session, v_subtotal, v_discount, v_total,
           v_cost_total, v_tendered, v_change, v_count, nullif(btrim(p_notes), ''), v_today);
 
   -- Orden por producto: los bloqueos de stock siempre en el mismo orden (sin interbloqueos)
@@ -397,16 +292,9 @@ begin
       insert into public.sale_payments (org_id, sale_id, payment_method_id, amount, tendered)
       values (p_org, v_sale, (v_pay ->> 'id')::uuid, v_apply, v_amount);
 
-      if v_pay ->> 'kind' = 'account' then
-        select coalesce(c.due_days, o.credit_due_days) into v_due_days
-          from public.customers c join public.organizations o on o.id = c.org_id where c.id = p_customer;
-        perform public.apply_customer_movement(p_org, p_customer, 'sale', v_apply, v_sale, (v_pay ->> 'id')::uuid,
-                                               format('Venta #%s', v_number), null, v_today + v_due_days);
-      else
-        insert into public.finance_movements (org_id, kind, category_id, amount, payment_method_id, occurred_on, description, source, source_id, cash_session_id)
-        values (p_org, 'income', v_cat_sales, v_apply, (v_pay ->> 'id')::uuid, v_today, format('Venta #%s', v_number), 'sale', v_sale,
-                case when v_pay ->> 'kind' = 'cash' then v_session end);
-      end if;
+      insert into public.finance_movements (org_id, kind, category_id, amount, payment_method_id, occurred_on, description, source, source_id, cash_session_id)
+      values (p_org, 'income', v_cat_sales, v_apply, (v_pay ->> 'id')::uuid, v_today, format('Venta #%s', v_number), 'sale', v_sale,
+              case when v_pay ->> 'kind' = 'cash' then v_session end);
     end if;
   end loop;
 
@@ -425,7 +313,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- RPC: anular una venta (con permiso, motivo y auditoría)
 -- Reingresa el stock, devuelve el efectivo desde la caja abierta, revierte los
--- ingresos en finanzas y la deuda fiada. La venta queda registrada como anulada.
+-- ingresos en finanzas. La venta queda registrada como anulada.
 -- ---------------------------------------------------------------------------
 create or replace function public.cancel_sale(p_org uuid, p_sale uuid, p_reason text, p_session uuid default null)
 returns void
@@ -481,84 +369,14 @@ begin
     select sp.amount, sp.payment_method_id, pm.kind from public.sale_payments sp
     join public.payment_methods pm on pm.id = sp.payment_method_id where sp.sale_id = p_sale
   loop
-    if v_pay.kind = 'account' then
-      perform public.apply_customer_movement(p_org, v_sale.customer_id, 'sale_cancel', -v_pay.amount, p_sale, v_pay.payment_method_id,
-                                             format('Anulación venta #%s', v_sale.number));
-    else
-      insert into public.finance_movements (org_id, kind, category_id, amount, payment_method_id, occurred_on, description, source, source_id, cash_session_id)
-      values (p_org, 'income', public.finance_category_id(p_org, 'sales'), -v_pay.amount, v_pay.payment_method_id, v_today,
-              format('Anulación venta #%s', v_sale.number), 'sale_cancel', p_sale, case when v_pay.kind = 'cash' then v_session end);
-    end if;
+    insert into public.finance_movements (org_id, kind, category_id, amount, payment_method_id, occurred_on, description, source, source_id, cash_session_id)
+    values (p_org, 'income', public.finance_category_id(p_org, 'sales'), -v_pay.amount, v_pay.payment_method_id, v_today,
+            format('Anulación venta #%s', v_sale.number), 'sale_cancel', p_sale, case when v_pay.kind = 'cash' then v_session end);
   end loop;
 
   update public.sales set status = 'cancelled', cancelled_by = auth.uid(), cancelled_at = now(), cancel_reason = btrim(p_reason)
   where id = p_sale;
 
   perform public.log_event(p_org, 'sale.cancel', 'sales', p_sale::text, format('Venta #%s anulada: %s', v_sale.number, btrim(p_reason)));
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- RPC: cobro de fiado (pago total o parcial)
--- ---------------------------------------------------------------------------
-create or replace function public.register_customer_payment(
-  p_org uuid, p_customer uuid, p_amount numeric, p_method uuid, p_notes text default null,
-  p_client_uuid uuid default null, p_session uuid default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_c        public.customers;
-  v_method   public.payment_methods;
-  v_session  uuid;
-  v_after    numeric(14,2);
-  v_mov      uuid;
-  v_fin      uuid;
-  v_today    date := public.org_local_date(p_org, now());
-begin
-  perform public.require_permission(p_org, 'credit:collect');
-  if p_client_uuid is not null then
-    select id, balance_after into v_mov, v_after from public.customer_movements where org_id = p_org and client_uuid = p_client_uuid;
-    if found then
-      return jsonb_build_object('id', v_mov, 'balance', v_after, 'duplicate', true);
-    end if;
-  end if;
-  if p_amount is null or p_amount <= 0 then
-    raise exception 'invalid_amount' using errcode = 'P0001';
-  end if;
-  select * into v_c from public.customers where id = p_customer and org_id = p_org;
-  if not found then
-    raise exception 'customer_not_found' using errcode = 'P0001';
-  end if;
-  if round(p_amount, 2) > v_c.balance then
-    raise exception 'payment_exceeds_debt' using errcode = 'P0001';
-  end if;
-  select * into v_method from public.payment_methods where id = p_method and org_id = p_org and active;
-  if not found or v_method.kind = 'account' then
-    raise exception 'invalid_payment_method' using errcode = 'P0001';
-  end if;
-  if v_method.kind = 'cash' then
-    v_session := public.open_session_for(p_org, p_session);
-    perform 1 from public.cash_sessions where id = v_session for update;
-  end if;
-
-  v_mov := public.apply_customer_movement(p_org, p_customer, 'payment', -round(p_amount, 2), null, p_method, p_notes, p_client_uuid);
-  select balance into v_after from public.customers where id = p_customer;
-
-  insert into public.finance_movements (org_id, kind, category_id, amount, payment_method_id, occurred_on, description, source, source_id, cash_session_id)
-  values (p_org, 'income', public.finance_category_id(p_org, 'credit_collection'), round(p_amount, 2), p_method, v_today,
-          format('Cobro de fiado: %s', v_c.name), 'credit_payment', v_mov, v_session)
-  returning id into v_fin;
-
-  if v_session is not null then
-    insert into public.cash_movements (org_id, session_id, type, amount, description, reference_type, reference_id)
-    values (p_org, v_session, 'credit_payment', round(p_amount, 2), format('Cobro de fiado: %s', v_c.name), 'customer_payment', v_mov);
-  end if;
-
-  perform public.log_event(p_org, 'credit.payment', 'customers', p_customer::text, format('Cobro de %s a %s (saldo %s)', p_amount, v_c.name, v_after));
-  return jsonb_build_object('id', v_mov, 'balance', v_after, 'duplicate', false);
 end;
 $$;

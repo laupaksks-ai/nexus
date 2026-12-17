@@ -35,19 +35,16 @@ create trigger suppliers_updated_at before update on public.suppliers for each r
 -- Medios de pago configurables. kind define el comportamiento contable:
 --   cash     → entra al cajón (arqueo) y admite vuelto
 --   transfer / card / other → no pasa por el cajón
---   account  → fiado: genera deuda en la cuenta corriente del cliente
 create table public.payment_methods (
   id          uuid primary key default gen_random_uuid(),
   org_id      uuid not null references public.organizations (id) on delete cascade,
   name        text not null check (char_length(btrim(name)) between 2 and 40),
-  kind        text not null check (kind in ('cash', 'transfer', 'card', 'account', 'other')),
+  kind        text not null check (kind in ('cash', 'transfer', 'card', 'other')),
   active      boolean not null default true,
   sort_order  integer not null default 0,
   created_at  timestamptz not null default now()
 );
 create unique index payment_methods_org_name_unique on public.payment_methods (org_id, lower(btrim(name)));
--- Un solo medio "fiado" por comercio.
-create unique index payment_methods_one_account on public.payment_methods (org_id) where kind = 'account';
 
 create table public.products (
   id              uuid primary key default gen_random_uuid(),

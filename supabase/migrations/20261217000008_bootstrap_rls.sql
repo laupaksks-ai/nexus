@@ -36,12 +36,10 @@ begin
     (v_org, 'Transferencia', 'transfer', 2),
     (v_org, 'Tarjeta de débito', 'card', 3),
     (v_org, 'Tarjeta de crédito', 'card', 4),
-    (v_org, 'Billetera virtual / QR', 'other', 5),
-    (v_org, 'Fiado (cuenta corriente)', 'account', 6);
+    (v_org, 'Billetera virtual / QR', 'other', 5);
 
   insert into public.finance_categories (org_id, kind, name, system_key) values
     (v_org, 'income', 'Ventas', 'sales'),
-    (v_org, 'income', 'Cobros de fiados', 'credit_collection'),
     (v_org, 'income', 'Otros ingresos', 'other_income'),
     (v_org, 'income', 'Ingresos extraordinarios', 'extraordinary_income'),
     (v_org, 'expense', 'Compras de mercadería', 'purchases'),
@@ -92,8 +90,6 @@ alter table public.cash_registers       enable row level security;
 alter table public.cash_sessions        enable row level security;
 alter table public.cash_movements       enable row level security;
 alter table public.finance_movements    enable row level security;
-alter table public.customers            enable row level security;
-alter table public.customer_movements   enable row level security;
 alter table public.sales                enable row level security;
 alter table public.sale_items           enable row level security;
 alter table public.sale_payments        enable row level security;
@@ -179,13 +175,6 @@ create policy cash_movements_read on public.cash_movements for select to authent
   using (public.has_permission(org_id, 'cash:operate') or public.has_permission(org_id, 'cash:history'));
 create policy finance_movements_read on public.finance_movements for select to authenticated using (public.has_permission(org_id, 'finance:view'));
 
--- Clientes y fiados
-create policy customers_read on public.customers for select to authenticated using (public.is_org_member(org_id));
-create policy customers_insert on public.customers for insert to authenticated with check (public.has_permission(org_id, 'customers:manage'));
-create policy customers_update on public.customers for update to authenticated
-  using (public.has_permission(org_id, 'customers:manage')) with check (public.has_permission(org_id, 'customers:manage'));
-create policy customer_movements_read on public.customer_movements for select to authenticated using (public.is_org_member(org_id));
-
 -- Ventas: quien no tiene "ver todas" solo ve las propias
 create policy sales_read on public.sales for select to authenticated
   using (public.has_permission(org_id, 'sales:view_all') or (created_by = auth.uid() and public.is_org_member(org_id)));
@@ -216,7 +205,7 @@ revoke select on public.org_counters from authenticated;
 
 grant update (full_name) on public.profiles to authenticated;
 grant update (name, legal_name, tax_id, address, phone, timezone, receipt_footer, allow_negative_stock, expiry_warning_days,
-              no_movement_days, credit_due_days, expense_alert_amount, cash_diff_tolerance, notify_kinds)
+              no_movement_days, expense_alert_amount, cash_diff_tolerance, notify_kinds)
   on public.organizations to authenticated;
 grant delete on public.organizations to authenticated;
 grant update (role, active), delete on public.memberships to authenticated;
@@ -232,10 +221,6 @@ grant insert (org_id, code, barcode, name, category_id, brand, description, imag
   on public.products to authenticated;
 grant insert (org_id, kind, name), update (name), delete on public.finance_categories to authenticated;
 grant insert (org_id, name, active), update (name, active) on public.cash_registers to authenticated;
--- customers.balance no es editable: cambia solo con la cuenta corriente.
-grant insert (org_id, name, phone, email, document, address, notes, credit_limit, due_days, active),
-      update (name, phone, email, document, address, notes, credit_limit, due_days, active)
-  on public.customers to authenticated;
 
 -- Funciones: nadie las ejecuta salvo que se otorgue (las internas quedan privadas).
 alter default privileges in schema public revoke execute on functions from public;
@@ -255,9 +240,8 @@ grant execute on function
   public.record_finance_movement(uuid, text, uuid, numeric, uuid, date, text, boolean, uuid),
   public.void_finance_movement(uuid, uuid, text),
   public.close_cash_session(uuid, uuid, numeric, text),
-  public.create_sale(uuid, uuid, jsonb, jsonb, numeric, uuid, text, uuid),
+  public.create_sale(uuid, uuid, jsonb, jsonb, numeric, text, uuid),
   public.cancel_sale(uuid, uuid, text, uuid),
-  public.register_customer_payment(uuid, uuid, numeric, uuid, text, uuid, uuid),
   public.create_purchase(uuid, uuid, uuid, jsonb, boolean, boolean, text, date, date, text, numeric, uuid, boolean, uuid),
   public.receive_purchase(uuid, uuid, boolean),
   public.register_supplier_payment(uuid, uuid, numeric, uuid, boolean, text, uuid),

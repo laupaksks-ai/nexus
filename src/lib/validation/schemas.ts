@@ -131,18 +131,17 @@ export const businessRulesSchema = z.object({
   allow_negative_stock: checkbox,
   expiry_warning_days: optionalInt(1, 365).refine((v) => v !== null, "Obligatorio."),
   no_movement_days: optionalInt(7, 365).refine((v) => v !== null, "Obligatorio."),
-  credit_due_days: optionalInt(1, 365).refine((v) => v !== null, "Obligatorio."),
   expense_alert_amount: optionalMoney(),
   cash_diff_tolerance: money({ min: 0 }),
 });
 
-export const NOTIFICATION_KINDS = ["low_stock", "out_of_stock", "expiring", "expired", "cash_difference", "overdue_credit", "high_expense", "no_movement"] as const;
+export const NOTIFICATION_KINDS = ["low_stock", "out_of_stock", "expiring", "expired", "cash_difference", "high_expense", "no_movement"] as const;
 
-export const memberRoles = ["admin", "manager", "employee"] as const;
+export const memberRoles = ["admin", "manager"] as const;
 export const inviteSchema = z.object({ email: emailSchema, role: z.enum(memberRoles, "Rol inválido.") });
 export const roleChangeSchema = z.object({ userId: uuid, role: z.enum(memberRoles) });
 export const permissionToggleSchema = z.object({
-  role: z.enum(["manager", "employee"]),
+  role: z.enum(["manager"]),
   permission: z.enum(PERMISSIONS),
   enabled: z.boolean(),
 });
@@ -294,7 +293,6 @@ export const saleInputSchema = z.object({
     .min(1, "Indicá el medio de pago.")
     .max(6),
   discount: z.number().min(0).max(1_000_000_000).default(0),
-  customer_id: uuid.nullable().default(null),
   notes: z.string().trim().max(500).nullable().default(null),
 });
 export type SaleInput = z.input<typeof saleInputSchema>;
@@ -304,20 +302,3 @@ export const cancelSaleSchema = z.object({
   reason: requiredText(5, 300, "Indicá el motivo de la anulación (mínimo 5 caracteres)."),
 });
 
-// --- Clientes -------------------------------------------------------------------------------
-export const customerSchema = z.object({
-  name: requiredText(2, 100, "Ingresá el nombre."),
-  phone: optionalText(40),
-  email: z
-    .string()
-    .trim()
-    .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Correo inválido.")
-    .transform((v) => (v === "" ? null : v.toLowerCase()))
-    .optional()
-    .transform((v) => v ?? null),
-  document: optionalText(20),
-  address: optionalText(200),
-  notes: optionalText(1000),
-  credit_limit: optionalMoney(),
-  due_days: optionalInt(1, 365),
-});

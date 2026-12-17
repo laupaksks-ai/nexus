@@ -20,7 +20,6 @@ const KIND_ICON: Record<NotificationRow["kind"], typeof Info> = {
   expiring: CalendarClock,
   expired: CalendarClock,
   cash_difference: Wallet,
-  overdue_credit: AlertTriangle,
   high_expense: AlertTriangle,
   no_movement: Info,
 };
@@ -37,11 +36,11 @@ export default async function NotificationsPage() {
     <div className="mx-auto grid w-full max-w-3xl gap-4">
       <PageHeader
         title="Notificaciones"
-        description="Alertas calculadas con los datos reales del comercio. Se resuelven solas cuando corregís la situación (reponés stock, das de baja un lote, cobrás un fiado…)."
+        description="Alertas calculadas con los datos reales del comercio. Se resuelven solas cuando corregís la situación (reponés stock, das de baja un lote…)."
         actions={unread ? <MarkAllReadButton /> : null}
       />
       {items.length === 0 ? (
-        <EmptyState icon={BellOff} title="No hay alertas" description="Cuando haya stock bajo, vencimientos, diferencias de caja o fiados vencidos, te avisamos acá." />
+        <EmptyState icon={BellOff} title="No hay alertas" description="Cuando haya stock bajo, vencimientos, diferencias de caja o gastos elevados, te avisamos acá." />
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">

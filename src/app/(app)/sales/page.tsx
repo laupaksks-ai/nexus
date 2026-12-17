@@ -35,7 +35,6 @@ interface SaleRow {
   items_count: number;
   created_by: string | null;
   created_at: string;
-  customers: { name: string } | null;
   sale_payments: { amount: number; payment_methods: { name: string } | null }[];
 }
 
@@ -52,7 +51,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
 
   let query = ctx.supabase
     .from("sales")
-    .select("id, number, status, total, gross_profit, items_count, created_by, created_at, customers(name), sale_payments(amount, payment_methods(name))", { count: "exact" })
+    .select("id, number, status, total, gross_profit, items_count, created_by, created_at, sale_payments(amount, payment_methods(name))", { count: "exact" })
     .eq("org_id", ctx.org.id);
   if (numberQ) query = query.eq("number", Number(numberQ));
   else query = query.gte("local_date", range.from).lte("local_date", range.to);
@@ -142,7 +141,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                         </Badge>
                       ) : null}
                       <span className="block text-xs text-muted-foreground">
-                        {formatNumber(Number(s.items_count), 3)} ítems{s.customers ? ` · ${s.customers.name}` : ""}
+                        {formatNumber(Number(s.items_count), 3)} ítems
                       </span>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground tabular">{formatDateTime(s.created_at)}</TableCell>

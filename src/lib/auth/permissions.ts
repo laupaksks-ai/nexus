@@ -4,22 +4,20 @@
  * de datos es la autoridad final (RLS y funciones de negocio); este módulo
  * decide qué muestra la interfaz y hace un primer control en el servidor.
  *
- * Los permisos de Encargado y Empleado son configurables por comercio
+ * Los permisos del Encargado son configurables por comercio
  * (Configuración → Permisos). El Administrador siempre tiene todos.
  */
-export const ROLES = ["admin", "manager", "employee"] as const;
+export const ROLES = ["admin", "manager"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",
   manager: "Encargado",
-  employee: "Empleado",
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   admin: "Acceso completo: usuarios, permisos, configuración, finanzas y auditoría.",
-  manager: "Gestiona inventario, caja, compras y consulta estadísticas (configurable).",
-  employee: "Registra ventas y consulta productos; operaciones adicionales según permisos.",
+  manager: "Atiende el kiosco: ventas, inventario, caja, compras y estadísticas (configurable).",
 };
 
 export const PERMISSIONS = [
@@ -36,9 +34,6 @@ export const PERMISSIONS = [
   "cash:history",
   "purchases:manage",
   "suppliers:manage",
-  "customers:manage",
-  "credit:sell",
-  "credit:collect",
   "finance:view",
   "finance:manage",
   "stats:view",

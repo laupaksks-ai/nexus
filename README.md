@@ -1,6 +1,6 @@
 # KIOSKO NEXUS
 
-Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de venta, stock, caja, finanzas, proveedores, fiados, estadísticas y un asistente con IA que responde con los datos reales del negocio. PWA responsive (celular, tablet, PC), multi-comercio, en español, pesos argentinos y hora de Argentina.
+Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de venta, stock, caja, finanzas, proveedores, estadísticas y un asistente con IA que responde con los datos reales del negocio. PWA responsive (celular, tablet, PC), multi-comercio, en español, pesos argentinos y hora de Argentina.
 
 > Los comprobantes que emite son **internos y no válidos como factura**. La estructura está preparada para integrar facturación electrónica (ARCA, ex AFIP) más adelante.
 
@@ -26,7 +26,7 @@ Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de
 | --- | --- | --- |
 | 1 · Fundación | Esquema Postgres, RLS multi-comercio, roles y permisos configurables, auditoría, configuración, layout, PWA | ✅ |
 | 2 · Operaciones | Dashboard, Productos (CSV), Inventario, Punto de venta, Ventas y anulaciones, Caja y arqueo, Proveedores, Notificaciones | ✅ |
-| 3 · Administración | Compras y pagos a proveedores, comparación de costos, Clientes y fiados, Finanzas (ingresos/egresos) | 🔜 (la base de datos ya está lista y testeada; faltan las pantallas) |
+| 3 · Administración | Compras y pagos a proveedores, comparación de costos, Finanzas (ingresos/egresos) | 🔜 (la base de datos ya está lista y testeada; faltan las pantallas) |
 | 4 · Inteligencia | Estadísticas avanzadas, NEXUS AI con consultas controladas | 🔜 |
 | 5 · Calidad | Pruebas de punta a punta, accesibilidad, rendimiento | 🔜 |
 
@@ -37,13 +37,13 @@ Las secciones del menú solo aparecen cuando están terminadas: no hay botones n
 | Módulo | Qué hace |
 | --- | --- |
 | **Dashboard** | Facturación, ganancia bruta y margen, cantidad de ventas y ticket promedio, efectivo en caja, resultado operativo y gastos (con permiso de finanzas). Filtros Hoy / Ayer / 7 días / 30 días / mes actual / mes anterior / personalizado, con comparación contra el período anterior. Ventas por día u hora, medios de pago, más vendidos, stock bajo, vencimientos y últimos movimientos. Todo sale de la base: sin datos de ejemplo. |
-| **Punto de venta** | Búsqueda instantánea por nombre, código o código de barras (sin acentos); lector USB (código + Enter), cámara del celular, `3*código` para cantidad, ítems “Varios” sin código, cantidades decimales para pesables, descuentos por ítem y generales (con permiso), cliente, pago en efectivo con “paga con” y vuelto, transferencia, tarjeta, fiado y medios configurables, pagos combinados. El carrito sobrevive a recargas y cada venta tiene un identificador único: reintentar nunca la duplica. Atajos F2 / F4. |
-| **Ventas** | Historial filtrable por período, estado y número; comprobante interno imprimible; anulación con motivo (permiso `sales:cancel`) que repone stock, devuelve el efectivo, revierte finanzas y fiado, y queda auditada. Los empleados ven solo sus ventas. |
+| **Punto de venta** | Búsqueda instantánea por nombre, código o código de barras (sin acentos); lector USB (código + Enter), cámara del celular, `3*código` para cantidad, ítems “Varios” sin código, cantidades decimales para pesables, descuentos por ítem y generales (con permiso), pago en efectivo con “paga con” y vuelto, transferencia, tarjeta y medios configurables, pagos combinados. El carrito sobrevive a recargas y cada venta tiene un identificador único: reintentar nunca la duplica. Atajos F2 / F4. |
+| **Ventas** | Historial filtrable por período, estado y número; comprobante interno imprimible; anulación con motivo (permiso `sales:cancel`) que repone stock, devuelve el efectivo, revierte finanzas y queda auditada. Sin el permiso “ver todas las ventas”, cada usuario ve solo las suyas. |
 | **Productos** | Alta/edición con código interno automático, código de barras, categoría, marca, descripción, imagen, unidad, costo, precio, margen en vivo, stock mínimo, proveedor, control de vencimientos. Stock inicial registrado como movimiento. Baja lógica (y borrado solo sin historial). Importación y exportación CSV compatible con Excel en español. |
 | **Inventario** | Stock bajo / sin stock, lotes por vencer o vencidos, productos sin ventas, valorización a costo y a venta, historial completo de movimientos con usuario. Ingresos, conteos, ajustes, pérdidas, roturas, vencidos y devoluciones con motivo; consumo de lotes FEFO. |
 | **Caja** | Apertura con cambio inicial, ingresos, gastos, retiros y refuerzos, efectivo esperado en vivo, arqueo con conteo de billetes, diferencia y observación obligatoria fuera de tolerancia, historial de turnos imprimible. Varias cajas a la vez. |
 | **Proveedores** | Ficha de contacto y productos asociados. |
-| **Notificaciones** | Stock bajo y agotado, vencimientos, diferencias de caja, fiados vencidos, gastos altos y productos sin movimiento; se resuelven solas al corregir la causa y se configuran por comercio. |
+| **Notificaciones** | Stock bajo y agotado, vencimientos, diferencias de caja, gastos altos y productos sin movimiento; se resuelven solas al corregir la causa y se configuran por comercio. |
 | **Configuración** | Datos del comercio, reglas de negocio (stock negativo, días de aviso, tolerancia de caja…), usuarios e invitaciones, matriz de permisos por rol, medios de pago, categorías, auditoría. |
 
 ### Roles
@@ -51,10 +51,9 @@ Las secciones del menú solo aparecen cuando están terminadas: no hay botones n
 | Rol | Por defecto |
 | --- | --- |
 | **Administrador** | Todo, incluida la gestión de usuarios y permisos. |
-| **Encargado** | Dashboard, ventas, descuentos, anulaciones, productos y costos, inventario, caja e historial, compras, proveedores, clientes, finanzas, estadísticas, IA. |
-| **Empleado** | Vender, ver productos, operar la caja y clientes/fiados. |
+| **Encargado** | Dashboard, ventas, descuentos, anulaciones, productos y costos, inventario, caja e historial, compras, proveedores, finanzas, estadísticas, IA. |
 
-Los permisos de Encargado y Empleado se cambian en Configuración → Permisos. Cada operación registra quién la hizo y cuándo.
+Pensado para que el mismo encargado maneje todo el kiosco. Si querés limitar algo (por ejemplo, ver costos o anular ventas), los permisos del Encargado se cambian en Configuración → Permisos. Cada operación registra quién la hizo y cuándo.
 
 ## Stack y arquitectura
 
@@ -69,7 +68,7 @@ supabase/migrations/   esquema, RLS y lógica transaccional (fuente de verdad)
 tests/                 unitarios + base de datos (Postgres real)
 ```
 
-**La lógica que mueve plata o stock vive en Postgres** (funciones `create_sale`, `cancel_sale`, `adjust_stock`, `open/close_cash_session`, `register_cash_movement`, `create_purchase`, `register_customer_payment`, …). Cada una valida permisos, toma precios y costos de la base (nunca del navegador), y registra venta + stock + caja + finanzas en una única transacción: o se guarda todo o nada.
+**La lógica que mueve plata o stock vive en Postgres** (funciones `create_sale`, `cancel_sale`, `adjust_stock`, `open/close_cash_session`, `register_cash_movement`, `create_purchase`, …). Cada una valida permisos, toma precios y costos de la base (nunca del navegador), y registra venta + stock + caja + finanzas en una única transacción: o se guarda todo o nada.
 
 **Dos libros separados**: `cash_movements` es el cajón físico (lo que debería haber al arquear) y `finance_movements` es lo cobrado y pagado por cualquier medio. Así se distinguen **facturación** (ventas), **ganancia bruta** (ventas − costo de lo vendido, con el costo del momento de la venta), **resultado operativo** (ganancia bruta − gastos) y **efectivo disponible** (caja). Una venta fiada factura pero no es ingreso hasta que se cobra.
 
@@ -79,7 +78,7 @@ tests/                 unitarios + base de datos (Postgres real)
 
 - RLS en todas las tablas: nadie ve ni toca datos de otro comercio (verificado en tests).
 - Ventas, ítems, pagos, movimientos de stock, caja y finanzas no se pueden escribir directo: solo a través de las funciones. Los movimientos son inmutables; las correcciones son movimientos nuevos.
-- `products.stock` y `customers.balance` no son editables por columnas: cambian solo con movimientos.
+- `products.stock` no es editable por columna: cambia solo con movimientos.
 - Funciones internas sin permiso de ejecución; las públicas exigen membresía y permiso.
 - Idempotencia por `client_uuid` en ventas y cobros.
 - Auditoría automática de altas, cambios y bajas, y eventos de negocio (anulaciones, arqueos, ajustes).
@@ -94,7 +93,7 @@ Requisitos: Node 22+, una cuenta de Supabase (plan gratuito alcanza).
 3. `cp .env.example .env.local` y completar las variables (ver abajo).
 4. `npm install` y `npm run dev` → abrir `http://localhost:3000`, crear la cuenta y el comercio.
 
-Al crear un comercio se cargan: medios de pago (Efectivo, Transferencia, Tarjeta de débito, Tarjeta de crédito, Billetera virtual / QR, Fiado), categorías de productos y de finanzas, y la “Caja principal”.
+Al crear un comercio se cargan: medios de pago (Efectivo, Transferencia, Tarjeta de débito, Tarjeta de crédito, Billetera virtual / QR), categorías de productos y de finanzas, y la “Caja principal”.
 
 Si cambiás las migraciones, regenerá el archivo único con `npm run db:bundle`.
 
@@ -127,7 +126,7 @@ npm test                 # unitarios: formato es-AR, períodos, permisos, carrit
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
 ```
 
-Los tests de base aplican todas las migraciones sobre un Postgres real y prueban: aislamiento entre comercios, permisos por rol y configurables, último administrador, ventas en efectivo con vuelto, pagos combinados, precios tomados de la base, idempotencia, atomicidad ante falta de stock, FEFO, anulaciones, inmutabilidad, fiados, compras, caja y arqueo, notificaciones, reportes y auditoría.
+Los tests de base aplican todas las migraciones sobre un Postgres real y prueban: aislamiento entre comercios, permisos por rol y configurables, último administrador, ventas en efectivo con vuelto, pagos combinados, precios tomados de la base, idempotencia, atomicidad ante falta de stock, FEFO, anulaciones, inmutabilidad, compras, caja y arqueo, notificaciones, reportes y auditoría.
 
 ## Limitaciones conocidas
 
@@ -135,4 +134,4 @@ Los tests de base aplican todas las migraciones sobre un Postgres real y prueban
 - **Sin conexión**: la app requiere conexión para vender (garantiza stock y caja consistentes). Sin red muestra una pantalla de aviso; el carrito en curso queda guardado en el dispositivo.
 - **Lector por cámara**: usa la API nativa `BarcodeDetector` (Chrome/Edge en Android y escritorio). En iPhone usá un lector Bluetooth/USB o escribí el código.
 - **Facturación electrónica**: no incluida. Los comprobantes son internos.
-- Las pantallas de Compras, Clientes/Fiados, Finanzas, Estadísticas y NEXUS AI llegan en las etapas 3 y 4 (sus funciones de base ya existen y están testeadas).
+- Las pantallas de Compras, Finanzas, Estadísticas y NEXUS AI llegan en las etapas 3 y 4 (sus funciones de base ya existen y están testeadas).

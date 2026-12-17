@@ -1,7 +1,7 @@
 /**
  * Tests de integración de la base de datos de KIOSKO NEXUS: migraciones,
  * aislamiento entre comercios (RLS), permisos por rol, ventas transaccionales,
- * stock, caja, finanzas, fiados, compras, notificaciones y reportes.
+ * stock, caja, finanzas, compras, notificaciones y reportes.
  *
  * Requiere un PostgreSQL (>= 15) descartable en TEST_DATABASE_URL, p. ej.
  * postgres://postgres:postgres@localhost:5432/postgres
@@ -46,7 +46,7 @@ const num = (v: unknown) => Number(v);
 
 let owner: string; // administrador comercio A
 let manager: string; // encargado comercio A
-let employee: string; // empleado comercio A
+let cajero: string; // segundo encargado del comercio A (se le quitan permisos en las pruebas)
 let outsider: string; // administrador comercio B
 let orgA: string;
 let orgB: string;
@@ -55,7 +55,6 @@ let session: string;
 let cash: string;
 let transfer: string;
 let card: string;
-let fiado: string;
 let coca: string; // $1500, costo $1000
 let alfajor: string; // $800, costo $500
 
@@ -74,12 +73,18 @@ async function expected(sessionId: string) {
   return num(r.v);
 }
 
-const sale = (userId: string, items: unknown[], payments: unknown[], extra: { discount?: number; customer?: string | null; uuid?: string } = {}) =>
+const sale = (userId: string, items: unknown[], payments: unknown[], extra: { discount?: number; uuid?: string } = {}) =>
   one<{ r: { id: string; number: number; total: number; change: number; duplicate: boolean } }>(
     userId,
-    "select public.create_sale($1, $2, $3, $4, $5, $6) r",
-    [orgA, extra.uuid ?? randomUUID(), JSON.stringify(items), JSON.stringify(payments), extra.discount ?? 0, extra.customer ?? null],
+    "select public.create_sale($1, $2, $3, $4, $5) r",
+    [orgA, extra.uuid ?? randomUUID(), JSON.stringify(items), JSON.stringify(payments), extra.discount ?? 0],
   ).then((x) => x.r);
+
+/** El administrador quita o devuelve un permiso al rol Encargado. */
+const revoke = (permission: string) =>
+  as(owner, (c) => c.query("delete from public.role_permissions where org_id = $1 and role = 'manager' and permission = $2", [orgA, permission]));
+const grant = (permission: string) =>
+  as(owner, (c) => c.query("insert into public.role_permissions (org_id, role, permission) values ($1, 'manager', $2) on conflict do nothing", [orgA, permission]));
 
 d("KIOSKO NEXUS — base de datos", () => {
   beforeAll(async () => {
@@ -101,17 +106,16 @@ d("KIOSKO NEXUS — base de datos", () => {
 
     owner = await createUser("duenio@a.test");
     manager = await createUser("encargado@a.test");
-    employee = await createUser("empleado@a.test");
+    cajero = await createUser("turno@a.test");
     outsider = await createUser("otro@b.test");
 
     orgA = (await one<{ id: string }>(owner, "select public.create_organization('Kiosco Central', 'kiosco-central') id")).id;
     orgB = (await one<{ id: string }>(outsider, "select public.create_organization('Kiosco B', 'kiosco-b') id")).id;
-    await db.query("insert into public.memberships (org_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'employee')", [orgA, manager, employee]);
+    await db.query("insert into public.memberships (org_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'manager')", [orgA, manager, cajero]);
 
     cash = await method(orgA, "cash");
     transfer = await method(orgA, "transfer");
     card = await method(orgA, "card");
-    fiado = await method(orgA, "account");
     register = (await db.query("select id from public.cash_registers where org_id = $1", [orgA])).rows[0].id;
 
     coca = (
@@ -137,12 +141,12 @@ d("KIOSKO NEXUS — base de datos", () => {
         `select (select count(*) from public.payment_methods where org_id = $1)::int pm,
                 (select count(*) from public.finance_categories where org_id = $1)::int fc,
                 (select count(*) from public.categories where org_id = $1)::int cat,
-                (select count(*) from public.role_permissions where org_id = $1 and role = 'employee')::int emp,
+                (select count(*) from public.role_permissions where org_id = $1 and role = 'manager')::int mgr,
                 (select timezone from public.organizations where id = $1) tz,
                 (select currency from public.organizations where id = $1) cur`,
         [orgA],
       );
-      expect(counts.rows[0]).toMatchObject({ pm: 6, fc: 12, cat: 8, emp: 6, tz: "America/Argentina/Cordoba", cur: "ARS" });
+      expect(counts.rows[0]).toMatchObject({ pm: 5, fc: 11, cat: 8, mgr: 16, tz: "America/Argentina/Cordoba", cur: "ARS" });
     });
 
     it("asigna código interno automático y carga el stock inicial como movimiento", async () => {
@@ -159,16 +163,18 @@ d("KIOSKO NEXUS — base de datos", () => {
       expect(num(p.stock)).toBe(0);
     });
 
-    it("el empleado vende pero no edita productos ni ajusta stock", async () => {
-      await expect(as(employee, (c) => c.query("update public.products set sale_price = 1 where id = $1", [coca]))).resolves.toMatchObject({ rowCount: 0 });
-      await expect(one(employee, "select public.adjust_stock($1, $2, 'entry', 5, 'x')", [orgA, coca])).rejects.toThrow(/forbidden/);
+    it("sin el permiso, el encargado no edita productos ni ajusta stock", async () => {
+      await revoke("products:manage");
+      await revoke("inventory:adjust");
+      await expect(as(cajero, (c) => c.query("update public.products set sale_price = 1 where id = $1", [coca]))).resolves.toMatchObject({ rowCount: 0 });
+      await expect(one(cajero, "select public.adjust_stock($1, $2, 'entry', 5, 'x')", [orgA, coca])).rejects.toThrow(/forbidden/);
+      await grant("products:manage");
     });
 
     it("los permisos son configurables por el administrador", async () => {
-      await as(owner, (c) => c.query("insert into public.role_permissions (org_id, role, permission) values ($1, 'employee', 'inventory:adjust')", [orgA]));
-      await expect(one(employee, "select public.adjust_stock($1, $2, 'adjustment', 1, 'Conteo')", [orgA, coca])).resolves.toBeTruthy();
-      await one(employee, "select public.adjust_stock($1, $2, 'adjustment', -1, 'Revierte conteo')", [orgA, coca]);
-      await as(owner, (c) => c.query("delete from public.role_permissions where org_id = $1 and role = 'employee' and permission = 'inventory:adjust'", [orgA]));
+      await grant("inventory:adjust");
+      await expect(one(cajero, "select public.adjust_stock($1, $2, 'adjustment', 1, 'Conteo')", [orgA, coca])).resolves.toBeTruthy();
+      await one(cajero, "select public.adjust_stock($1, $2, 'adjustment', -1, 'Revierte conteo')", [orgA, coca]);
       // Un encargado no puede otorgarse permisos ni ascender a administrador
       await expect(as(manager, (c) => c.query("insert into public.role_permissions (org_id, role, permission) values ($1, 'manager', 'audit:view')", [orgA]))).rejects.toThrow(
         /row-level security/,
@@ -209,17 +215,17 @@ d("KIOSKO NEXUS — base de datos", () => {
 
   describe("caja y ventas", () => {
     it("no se puede vender con la caja cerrada", async () => {
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }])).rejects.toThrow(/cash_closed/);
+      await expect(sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }])).rejects.toThrow(/cash_closed/);
     });
 
     it("abre la caja con saldo inicial (una sola sesión abierta por caja)", async () => {
-      session = (await one<{ id: string }>(employee, "select public.open_cash_session($1, $2, 5000) id", [orgA, register])).id;
+      session = (await one<{ id: string }>(cajero, "select public.open_cash_session($1, $2, 5000) id", [orgA, register])).id;
       expect(await expected(session)).toBe(5000);
-      await expect(one(employee, "select public.open_cash_session($1, $2, 0)", [orgA, register])).rejects.toThrow(/cash_already_open/);
+      await expect(one(cajero, "select public.open_cash_session($1, $2, 0)", [orgA, register])).rejects.toThrow(/cash_already_open/);
     });
 
     it("registra una venta en efectivo con vuelto: stock, caja y finanzas en una transacción", async () => {
-      const r = await sale(employee, [{ product_id: coca, quantity: 2 }, { product_id: alfajor, quantity: 1 }], [{ method_id: cash, amount: 5000 }]);
+      const r = await sale(cajero, [{ product_id: coca, quantity: 2 }, { product_id: alfajor, quantity: 1 }], [{ method_id: cash, amount: 5000 }]);
       expect(num(r.total)).toBe(3800);
       expect(num(r.change)).toBe(1200);
       expect(await stock(coca)).toBe(18);
@@ -240,13 +246,13 @@ d("KIOSKO NEXUS — base de datos", () => {
     });
 
     it("toma precios de la base, nunca del cliente", async () => {
-      const r = await sale(employee, [{ product_id: coca, quantity: 1, unit_price: 1 }], [{ method_id: transfer, amount: 1500 }]);
+      const r = await sale(cajero, [{ product_id: coca, quantity: 1, unit_price: 1 }], [{ method_id: transfer, amount: 1500 }]);
       expect(num(r.total)).toBe(1500);
     });
 
     it("permite pagos combinados; solo el efectivo da vuelto", async () => {
       const before = await expected(session);
-      const r = await sale(employee, [{ product_id: coca, quantity: 2 }], [
+      const r = await sale(cajero, [{ product_id: coca, quantity: 2 }], [
         { method_id: card, amount: 1000 },
         { method_id: cash, amount: 2500 },
       ]);
@@ -257,15 +263,15 @@ d("KIOSKO NEXUS — base de datos", () => {
         { amount: "1000.00", tendered: "1000.00" },
         { amount: "2000.00", tendered: "2500.00" },
       ]);
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: card, amount: 2000 }])).rejects.toThrow(/overpayment_non_cash/);
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 100 }])).rejects.toThrow(/insufficient_payment/);
+      await expect(sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: card, amount: 2000 }])).rejects.toThrow(/overpayment_non_cash/);
+      await expect(sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 100 }])).rejects.toThrow(/insufficient_payment/);
     });
 
     it("es idempotente: reenviar la misma venta no la duplica", async () => {
       const uuid = randomUUID();
-      const a = await sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: transfer, amount: 1500 }], { uuid });
+      const a = await sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: transfer, amount: 1500 }], { uuid });
       const stockAfter = await stock(coca);
-      const b = await sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: transfer, amount: 1500 }], { uuid });
+      const b = await sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: transfer, amount: 1500 }], { uuid });
       expect(b.id).toBe(a.id);
       expect(b.duplicate).toBe(true);
       expect(await stock(coca)).toBe(stockAfter);
@@ -274,7 +280,7 @@ d("KIOSKO NEXUS — base de datos", () => {
     it("no permite vender sin stock y no deja nada a medias", async () => {
       const before = await stock(alfajor);
       const exp = await expected(session);
-      await expect(sale(employee, [{ product_id: alfajor, quantity: 1 }, { product_id: coca, quantity: 999 }], [{ method_id: cash, amount: 10_000_000 }])).rejects.toThrow(
+      await expect(sale(cajero, [{ product_id: alfajor, quantity: 1 }, { product_id: coca, quantity: 999 }], [{ method_id: cash, amount: 10_000_000 }])).rejects.toThrow(
         /insufficient_stock: Coca-Cola/,
       );
       expect(await stock(alfajor)).toBe(before);
@@ -282,28 +288,34 @@ d("KIOSKO NEXUS — base de datos", () => {
     });
 
     it("los descuentos requieren permiso", async () => {
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }], { discount: 100 })).rejects.toThrow(/pos:discount/);
+      await revoke("pos:discount");
+      await expect(sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }], { discount: 100 })).rejects.toThrow(/pos:discount/);
+      await grant("pos:discount");
       const r = await sale(manager, [{ product_id: coca, quantity: 1, discount: 50 }], [{ method_id: cash, amount: 1400 }], { discount: 50 });
       expect(num(r.total)).toBe(1400);
     });
 
     it("permite ítems varios sin producto (sin mover stock)", async () => {
-      const r = await sale(employee, [{ description: "Carga SUBE", unit_price: 2000, quantity: 1 }], [{ method_id: cash, amount: 2000 }]);
+      const r = await sale(cajero, [{ description: "Carga SUBE", unit_price: 2000, quantity: 1 }], [{ method_id: cash, amount: 2000 }]);
       expect(num(r.total)).toBe(2000);
     });
 
-    it("el empleado solo ve sus ventas; el encargado ve todas", async () => {
-      const e = await as(employee, (c) => c.query("select distinct created_by from public.sales"));
-      expect(e.rows.map((r) => r.created_by)).toEqual([employee]);
+    it("sin \"ver todas las ventas\" cada uno ve solo las suyas", async () => {
+      await revoke("sales:view_all");
+      const e = await as(cajero, (c) => c.query("select distinct created_by from public.sales"));
+      expect(e.rows.map((r) => r.created_by)).toEqual([cajero]);
+      await grant("sales:view_all");
       const m = await as(manager, (c) => c.query("select count(distinct created_by)::int n from public.sales"));
       expect(m.rows[0].n).toBe(2);
     });
 
     it("anula una venta con permiso y motivo: devuelve stock, caja y finanzas", async () => {
-      const r = await sale(employee, [{ product_id: coca, quantity: 3 }], [{ method_id: cash, amount: 4500 }]);
+      const r = await sale(cajero, [{ product_id: coca, quantity: 3 }], [{ method_id: cash, amount: 4500 }]);
       const st = await stock(coca);
       const exp = await expected(session);
-      await expect(one(employee, "select public.cancel_sale($1, $2, 'error de carga')", [orgA, r.id])).rejects.toThrow(/forbidden/);
+      await revoke("sales:cancel");
+      await expect(one(cajero, "select public.cancel_sale($1, $2, 'error de carga')", [orgA, r.id])).rejects.toThrow(/forbidden/);
+      await grant("sales:cancel");
       await expect(one(manager, "select public.cancel_sale($1, $2, 'x')", [orgA, r.id])).rejects.toThrow(/reason_required/);
       await one(manager, "select public.cancel_sale($1, $2, 'Error de carga del cajero')", [orgA, r.id]);
       expect(await stock(coca)).toBe(st + 3);
@@ -321,29 +333,6 @@ d("KIOSKO NEXUS — base de datos", () => {
       await expect(db.query("update public.stock_movements set quantity = 1")).rejects.toThrow(/immutable_record/);
       await expect(db.query("delete from public.cash_movements")).rejects.toThrow(/immutable_record/);
       await expect(db.query("update public.sales set total = 1")).rejects.toThrow(/immutable_record/);
-    });
-  });
-
-  describe("fiados", () => {
-    let customer: string;
-    it("vende fiado (requiere cliente y respeta el límite) y genera deuda, no ingreso", async () => {
-      customer = (await one<{ id: string }>(employee, "insert into public.customers (org_id, name, credit_limit) values ($1, 'Juan Pérez', 5000) returning id", [orgA])).id;
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: fiado, amount: 1500 }])).rejects.toThrow(/customer_required/);
-      const r = await sale(employee, [{ product_id: coca, quantity: 2 }], [{ method_id: fiado, amount: 3000 }], { customer });
-      const c = await db.query("select balance from public.customers where id = $1", [customer]);
-      expect(num(c.rows[0].balance)).toBe(3000);
-      const f = await db.query("select count(*)::int n from public.finance_movements where source_id = $1", [r.id]);
-      expect(f.rows[0].n).toBe(0);
-      await expect(sale(employee, [{ product_id: coca, quantity: 2 }], [{ method_id: fiado, amount: 3000 }], { customer })).rejects.toThrow(/credit_limit_exceeded/);
-    });
-
-    it("registra pagos parciales: baja la deuda, entra a caja y a finanzas", async () => {
-      const exp = await expected(session);
-      const res = await one<{ r: { balance: number } }>(employee, "select public.register_customer_payment($1, $2, 1000, $3, 'Pago parcial') r", [orgA, customer, cash]);
-      expect(num(res.r.balance)).toBe(2000);
-      expect(await expected(session)).toBe(exp + 1000);
-      await expect(one(employee, "select public.register_customer_payment($1, $2, 5000, $3)", [orgA, customer, cash])).rejects.toThrow(/payment_exceeds_debt/);
-      await expect(as(employee, (c) => c.query("update public.customers set balance = 0 where id = $1", [customer]))).rejects.toThrow(/permission denied/);
     });
   });
 
@@ -372,19 +361,19 @@ d("KIOSKO NEXUS — base de datos", () => {
   describe("cierre de caja", () => {
     it("los gastos y retiros mueven el cajón; los gastos también van a finanzas", async () => {
       const exp = await expected(session);
-      await one(employee, "select public.register_cash_movement($1, $2, 'expense', 300, 'Bolsas y artículos de limpieza')", [orgA, session]);
-      await one(employee, "select public.register_cash_movement($1, $2, 'withdrawal', 1000, 'Retiro a caja fuerte')", [orgA, session]);
+      await one(cajero, "select public.register_cash_movement($1, $2, 'expense', 300, 'Bolsas y artículos de limpieza')", [orgA, session]);
+      await one(cajero, "select public.register_cash_movement($1, $2, 'withdrawal', 1000, 'Retiro a caja fuerte')", [orgA, session]);
       expect(await expected(session)).toBe(exp - 1300);
-      await expect(one(employee, "select public.register_cash_movement($1, $2, 'withdrawal', 99999999, 'Demasiado')", [orgA, session])).rejects.toThrow(/insufficient_cash/);
+      await expect(one(cajero, "select public.register_cash_movement($1, $2, 'withdrawal', 99999999, 'Demasiado')", [orgA, session])).rejects.toThrow(/insufficient_cash/);
     });
 
     it("cierra con arqueo: exige nota si hay diferencia y la registra", async () => {
       const exp = await expected(session);
-      await expect(one(employee, "select public.close_cash_session($1, $2, $3)", [orgA, session, exp - 100])).rejects.toThrow(/difference_requires_note/);
-      const r = await one<{ r: { difference: number; summary: { sales_count: number } } }>(employee, "select public.close_cash_session($1, $2, $3, 'Faltan 100, se revisará') r", [orgA, session, exp - 100]);
+      await expect(one(cajero, "select public.close_cash_session($1, $2, $3)", [orgA, session, exp - 100])).rejects.toThrow(/difference_requires_note/);
+      const r = await one<{ r: { difference: number; summary: { sales_count: number } } }>(cajero, "select public.close_cash_session($1, $2, $3, 'Faltan 100, se revisará') r", [orgA, session, exp - 100]);
       expect(num(r.r.difference)).toBe(-100);
       expect(r.r.summary.sales_count).toBeGreaterThan(0);
-      await expect(sale(employee, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }])).rejects.toThrow(/cash_closed/);
+      await expect(sale(cajero, [{ product_id: coca, quantity: 1 }], [{ method_id: cash, amount: 1500 }])).rejects.toThrow(/cash_closed/);
     });
   });
 
@@ -413,7 +402,11 @@ d("KIOSKO NEXUS — base de datos", () => {
       expect(num(r.r.operating_expense_total)).toBe(300);
       expect(num(r.r.expense_total)).toBe(5300); // gasto de caja + pago de la compra
       expect((r.r.top_products as unknown[]).length).toBeGreaterThan(0);
-      await expect(one(employee, "select public.sales_report($1, current_date, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+      await revoke("dashboard:view");
+      await revoke("stats:view");
+      await expect(one(cajero, "select public.sales_report($1, current_date, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+      await grant("dashboard:view");
+      await grant("stats:view");
     });
 
     it("el panorama de inventario refleja stock bajo, vencimientos y oculta el costo a quien no debe verlo", async () => {
@@ -422,14 +415,16 @@ d("KIOSKO NEXUS — base de datos", () => {
       for (const p of low) expect(num(p.stock)).toBeLessThanOrEqual(num(p.min_stock) || 0);
       expect(num(r.r.stock_value_sale)).toBeGreaterThan(0);
       expect(r.r.stock_value_cost).not.toBeNull();
-      const e = await one<{ r: Record<string, unknown> }>(employee, "select public.inventory_overview($1) r", [orgA]);
+      await revoke("products:view_cost");
+      const e = await one<{ r: Record<string, unknown> }>(cajero, "select public.inventory_overview($1) r", [orgA]);
       expect(e.r.stock_value_cost).toBeNull();
+      await grant("products:view_cost");
       await expect(one(outsider, "select public.inventory_overview($1)", [orgA])).rejects.toThrow(/forbidden/);
     });
 
     it("audita quién hizo cada operación", async () => {
       const a = await db.query("select actor_id from public.audit_logs where org_id = $1 and action = 'sale.create' limit 1", [orgA]);
-      expect([employee, manager]).toContain(a.rows[0].actor_id);
+      expect([cajero, manager]).toContain(a.rows[0].actor_id);
       const prod = await db.query("select count(*)::int n from public.audit_logs where entity = 'products' and action = 'update'");
       expect(prod.rows[0].n).toBe(1); // solo el cambio de costo por la compra; las ventas no ensucian la auditoría
     });
