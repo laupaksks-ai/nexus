@@ -70,8 +70,8 @@ async function stock(id: string) {
 }
 
 async function expected(sessionId: string) {
-  const { rows } = await db.query("select public.cash_expected($1) v", [sessionId]);
-  return num(rows[0].v);
+  const r = await one<{ v: string }>(owner, "select public.cash_expected($1) v", [sessionId]);
+  return num(r.v);
 }
 
 const sale = (userId: string, items: unknown[], payments: unknown[], extra: { discount?: number; customer?: string | null; uuid?: string } = {}) =>
@@ -191,6 +191,8 @@ d("KIOSKO NEXUS — base de datos", () => {
       await expect(as(outsider, (c) => c.query("insert into public.products (org_id, name, sale_price) values ($1, 'Intruso', 1)", [orgA]))).rejects.toThrow(/row-level security/);
       await expect(one(outsider, "select public.adjust_stock($1, $2, 'entry', 5, 'x')", [orgA, coca])).rejects.toThrow(/forbidden/);
       await expect(one(outsider, "select public.sales_report($1, current_date, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+      const peek = await one<{ v: string }>(outsider, "select public.cash_expected($1) v", [session]);
+      expect(num(peek.v)).toBe(0);
       // y el dueño del comercio A tampoco ve los datos del comercio B
       const mine = await as(owner, (c) => c.query("select id from public.payment_methods where org_id = $1", [orgB]));
       expect(mine.rowCount).toBe(0);
@@ -412,6 +414,17 @@ d("KIOSKO NEXUS — base de datos", () => {
       expect(num(r.r.expense_total)).toBe(5300); // gasto de caja + pago de la compra
       expect((r.r.top_products as unknown[]).length).toBeGreaterThan(0);
       await expect(one(employee, "select public.sales_report($1, current_date, current_date)", [orgA])).rejects.toThrow(/forbidden/);
+    });
+
+    it("el panorama de inventario refleja stock bajo, vencimientos y oculta el costo a quien no debe verlo", async () => {
+      const r = await one<{ r: Record<string, unknown> }>(manager, "select public.inventory_overview($1) r", [orgA]);
+      const low = r.r.low_stock as { id: string; stock: number; min_stock: number }[];
+      for (const p of low) expect(num(p.stock)).toBeLessThanOrEqual(num(p.min_stock) || 0);
+      expect(num(r.r.stock_value_sale)).toBeGreaterThan(0);
+      expect(r.r.stock_value_cost).not.toBeNull();
+      const e = await one<{ r: Record<string, unknown> }>(employee, "select public.inventory_overview($1) r", [orgA]);
+      expect(e.r.stock_value_cost).toBeNull();
+      await expect(one(outsider, "select public.inventory_overview($1)", [orgA])).rejects.toThrow(/forbidden/);
     });
 
     it("audita quién hizo cada operación", async () => {

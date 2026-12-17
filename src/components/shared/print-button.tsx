@@ -1,15 +1,12 @@
 "use client";
 
 import { Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 export function PrintButton({ label = "Imprimir" }: { label?: string }) {
   return (
-    <button
-      type="button"
-      onClick={() => window.print()}
-      className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 print:hidden"
-    >
-      <Printer className="size-4" /> {label}
-    </button>
+    <Button type="button" variant="outline" onClick={() => window.print()} className="print:hidden">
+      <Printer /> {label}
+    </Button>
   );
 }

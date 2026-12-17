@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
-    "test:all": "vitest run"
+    "test:all": "vitest run",
+    "db:bundle": "node scripts/bundle-sql.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -240,3 +240,19 @@ export interface SalesReport {
   top_products: { id: string; name: string; quantity: number; total: number; profit: number }[];
   expenses_by_category: { name: string; total: number }[];
 }
+
+/** Resultado de public.inventory_overview(). */
+export interface InventoryOverview {
+  today: string;
+  expiry_warning_days: number;
+  no_movement_days: number;
+  active_products: number;
+  low_stock_count: number;
+  out_of_stock_count: number;
+  stock_units: number;
+  stock_value_sale: number;
+  stock_value_cost: number | null;
+  low_stock: { id: string; name: string; code: string; unit: ProductUnit; stock: number; min_stock: number; tracks_expiry: boolean; supplier: string | null }[];
+  expiring: { lot_id: string; id: string; name: string; unit: ProductUnit; lot_code: string | null; expires_on: string; quantity: number; days_left: number }[];
+  no_movement: { id: string; name: string; unit: ProductUnit; stock: number; last_sale: string | null }[];
+}

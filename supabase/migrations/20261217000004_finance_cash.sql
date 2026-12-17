@@ -179,7 +179,10 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(sum(amount), 0)::numeric(14,2) from public.cash_movements where session_id = p_session;
+  -- Solo miembros del comercio dueño de la sesión (la función se expone vía RPC).
+  select coalesce(sum(m.amount), 0)::numeric(14,2)
+  from public.cash_movements m
+  where m.session_id = p_session and public.is_org_member(m.org_id);
 $$;
 
 -- ---------------------------------------------------------------------------
