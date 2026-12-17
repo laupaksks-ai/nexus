@@ -17,8 +17,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Cámara (fotos, QR, caravanas), micrófono (dictado) y GPS (inspecciones): solo este origen.
-          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=()" },
+          // Cámara solo para este origen (lector de códigos de barras del punto de venta y de
+          // compras). La app no usa micrófono, ubicación ni pagos del navegador: bloqueados.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
         ],
       },
       {

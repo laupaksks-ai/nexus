@@ -28,7 +28,7 @@ Sistema de gestión para kioscos y comercios de cercanía de Argentina: punto de
 | 2 · Operaciones | Dashboard, Productos (CSV), Inventario, Punto de venta, Ventas y anulaciones, Caja y arqueo, Proveedores, Notificaciones | ✅ |
 | 3 · Administración | Compras y pagos a proveedores, deuda con proveedores, comparación de costos, Finanzas (ingresos/egresos y resultado) | ✅ |
 | 4 · Inteligencia | Estadísticas avanzadas (productos, categorías, horarios, días de stock, CSV), NEXUS AI con consultas controladas de solo lectura | ✅ |
-| 5 · Calidad | Pruebas de punta a punta, accesibilidad, rendimiento | 🔜 |
+| 5 · Calidad | Pruebas de punta a punta en navegador (escritorio y celular), accesibilidad WCAG 2.1 AA en modo claro y oscuro, uso con teclado, medición de rendimiento | ✅ |
 
 Las secciones del menú solo aparecen cuando están terminadas: no hay botones ni pantallas de muestra.
 
@@ -126,11 +126,35 @@ No se usa la clave `service_role` en la app.
 ```bash
 npm run typecheck
 npm run lint
-npm test                 # unitarios: formato es-AR, períodos, permisos, carrito, CSV
+npm test                 # unitarios: formato es-AR, períodos, permisos, carrito, CSV, compras, herramientas de IA
 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
+npm run e2e              # punta a punta en navegador (requiere Docker)
 ```
 
-Los tests de base aplican todas las migraciones sobre un Postgres real y prueban: aislamiento entre comercios, permisos por rol y configurables, último administrador, ventas en efectivo con vuelto, pagos combinados, precios tomados de la base, idempotencia, atomicidad ante falta de stock, FEFO, anulaciones, inmutabilidad, compras, caja y arqueo, notificaciones, reportes y auditoría.
+Los tests de base aplican todas las migraciones sobre un Postgres real y prueban: aislamiento entre comercios, permisos por rol y configurables, último administrador, ventas en efectivo con vuelto, pagos combinados, precios tomados de la base, idempotencia, atomicidad ante falta de stock, FEFO, anulaciones, inmutabilidad, compras, caja y arqueo, notificaciones, reportes, estadísticas, historial de NEXUS AI y auditoría.
+
+### Punta a punta (Playwright)
+
+`npm run e2e` levanta un Supabase mínimo en Docker (Postgres de Supabase + GoTrue + PostgREST, con un gateway local que imita al de Supabase), aplica `supabase/instalar-todo.sql`, compila la app apuntando a ese entorno y corre las pruebas en Chromium. Claves y contraseñas de ese entorno son locales y de prueba (`e2e/keys.ts`); no sirven para producción. `E2E_KEEP=1 npm run e2e` deja los contenedores levantados y `npm run e2e:down` los borra.
+
+| Prueba | Qué verifica |
+| --- | --- |
+| Acceso | Registro → alta del comercio → dashboard; rutas privadas piden sesión; contraseña incorrecta; un comercio no ve productos de otro. |
+| Operación diaria | Alta de producto con stock inicial → apertura de caja → venta con lector (`2*código`) y vuelto → anulación con motivo (repone stock y efectivo) → arqueo contando billetes y cierre sin diferencia. |
+| Compras | Compra recibida con pago parcial por transferencia: suma stock, total y saldo correctos, deuda visible en Proveedores. |
+| Teclado | Venta completa sin mouse (escaneo, `3*código`, F4, Enter, “Nueva venta”); enlace “Saltar al contenido”. |
+| Celular (Pixel 7) | Sin desborde horizontal en las pantallas principales; apertura de caja y venta desde el celular. |
+| Accesibilidad | axe-core (WCAG 2.0/2.1 A y AA) sin violaciones graves ni críticas en login y las 15 pantallas, en modo claro y oscuro. |
+
+### Rendimiento
+
+Medido con la compilación de producción en un celular emulado (Pixel 7, 4G lento de 1,6 Mbps con 150 ms de latencia y CPU 4× más lenta), carga en frío sin caché ni service worker:
+
+| Pantalla | JavaScript (comprimido) | FCP | LCP |
+| --- | --- | --- | --- |
+| Login / Dashboard / Punto de venta / Estadísticas | ≈ 260 KB | ≈ 0,9 s | 1,3–2,2 s |
+
+La mayor parte del JavaScript es la base de React y Next.js. Los gráficos (recharts) se descargan aparte, solo en las pantallas que los muestran, y el service worker deja los recursos en caché para las visitas siguientes.
 
 ## Limitaciones conocidas
 

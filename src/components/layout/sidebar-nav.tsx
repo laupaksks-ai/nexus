@@ -14,7 +14,7 @@ export function SidebarNav({ allowed, onNavigate, notificationCount = 0 }: { all
     <nav className="grid gap-5" aria-label="Navegación principal">
       {groups.map((group) => (
         <div key={group.label} className="grid gap-0.5">
-          <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/70">{group.label}</p>
+          <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{group.label}</p>
           {group.items.map(({ href, label, icon: Icon, badge }) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
             return (

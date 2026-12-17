@@ -120,7 +120,7 @@ export default async function SuppliersPage() {
       {can(ctx, "products:view") ? (
         <p className="text-xs text-muted-foreground">
           Para asignar el proveedor habitual de un producto, editalo desde{" "}
-          <Link href="/products" className="text-primary hover:underline">
+          <Link href="/products" className="text-primary underline underline-offset-2">
             Productos
           </Link>
           .

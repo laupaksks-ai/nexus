@@ -36,6 +36,12 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr] print:block">
+      <a
+        href="#contenido"
+        className="sr-only z-50 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      >
+        Saltar al contenido
+      </a>
       <aside className="print:hidden sticky top-0 hidden h-dvh flex-col gap-5 border-r border-border bg-sidebar px-4 py-5 lg:flex">
         <Link href="/dashboard" className="px-1">
           <Logo tagline />
@@ -97,7 +103,7 @@ export async function AppShell({ ctx, children }: { ctx: OrgContext; children: R
             <UserMenu name={ctx.profile?.full_name ?? null} email={ctx.user.email} />
           </div>
         </ScrollHeader>
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">
+        <main id="contenido" tabIndex={-1} className="mx-auto outline-none w-full max-w-[1400px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">
           <PullToRefresh />
           <PageTransition>{children}</PageTransition>
         </main>

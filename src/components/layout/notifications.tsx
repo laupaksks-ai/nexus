@@ -28,7 +28,7 @@ export function Notifications({ total, items, critical }: { total: number; items
           <span
             className={cn(
               "absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular",
-              critical > 0 ? "vg-live bg-destructive text-white" : "bg-primary text-primary-foreground",
+              critical > 0 ? "vg-live bg-destructive-solid text-white" : "bg-primary text-primary-foreground",
             )}
           >
             {total > 99 ? "99+" : total}

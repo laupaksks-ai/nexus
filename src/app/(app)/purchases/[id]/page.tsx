@@ -92,7 +92,7 @@ export default async function PurchasePage({ params }: PageProps<"/purchases/[id
             </CardTitle>
             <CardDescription>
               {p.suppliers ? (
-                <Link href={`/purchases?supplier=${p.suppliers.id}&pay=pending`} className="text-primary hover:underline">
+                <Link href={`/purchases?supplier=${p.suppliers.id}&pay=pending`} className="text-primary underline underline-offset-2">
                   {p.suppliers.name}
                 </Link>
               ) : (

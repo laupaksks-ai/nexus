@@ -250,7 +250,7 @@ export function PurchaseForm({
             ) : term.trim() ? (
               <p className="text-sm text-muted-foreground">
                 No hay productos que coincidan.{" "}
-                <Link href="/products/new" className="text-primary hover:underline">
+                <Link href="/products/new" className="text-primary underline underline-offset-2">
                   Crear producto
                 </Link>
               </p>

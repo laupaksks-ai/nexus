@@ -524,7 +524,16 @@ function CheckoutDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[92dvh] overflow-y-auto sm:max-w-lg"
+        onOpenAutoFocus={(e) => {
+          // Foco determinista para cobrar solo con teclado: "Paga con" si es efectivo,
+          // si no el botón de confirmar (Enter cobra).
+          e.preventDefault();
+          const el = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("#received, button[type=submit]");
+          el?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Cobrar {formatMoney(total)}</DialogTitle>
           <DialogDescription>Elegí el medio de pago. Para pagos combinados usá “Dividir pago”.</DialogDescription>
@@ -559,7 +568,7 @@ function CheckoutDialog({
                   <label htmlFor="received" className="text-sm font-medium">
                     Paga con
                   </label>
-                  <Input id="received" inputMode="decimal" autoFocus value={received} onChange={(e) => setReceived(e.target.value)} placeholder={amountText(total)} className="h-12 text-xl tabular" />
+                  <Input id="received" inputMode="decimal" value={received} onChange={(e) => setReceived(e.target.value)} placeholder={amountText(total)} className="h-12 text-xl tabular" />
                   <div className="flex flex-wrap gap-2">
                     {suggestedCash(total).map((v) => (
                       <Button key={v} type="button" variant="secondary" size="sm" onClick={() => setReceived(amountText(v))}>
